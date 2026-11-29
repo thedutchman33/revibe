@@ -119,6 +119,7 @@ fun SettingsScreen(vm: AppViewModel) {
     val account by vm.accountState.collectAsStateSafe()
     val sync by vm.syncStatus.collectAsStateSafe()
     val update by vm.updateState.collectAsStateSafe()
+    var confirmReset by remember { mutableStateOf(false) }
 
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
@@ -216,6 +217,16 @@ fun SettingsScreen(vm: AppViewModel) {
             )
         }
 
+        item { SettingsSectionLabel("Data") }
+        item {
+            SettingsRow(
+                title = "Reset app data",
+                subtitle = "Delete this phone's library, history, caches and sign-in",
+                titleColor = RevibeColors.Danger,
+                onClick = { confirmReset = true },
+            )
+        }
+
         item { SettingsSectionLabel("Updates") }
         item {
             val busy = update.isBusy
@@ -270,6 +281,68 @@ fun SettingsScreen(vm: AppViewModel) {
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             )
         }
+    }
+
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { if (!vm.resettingAppData) confirmReset = false },
+            containerColor = RevibeColors.SurfaceRaised,
+            titleContentColor = RevibeColors.TextPrimary,
+            textContentColor = RevibeColors.TextSecondary,
+            title = { Text("Reset app data?", style = RevibeType.title.copy(fontSize = 20.sp)) },
+            text = {
+                Column {
+                    Text(
+                        "This permanently deletes, on this phone only:\n" +
+                            "• playlists, liked songs and albums, followed artists\n" +
+                            "• listening and search history, local file index\n" +
+                            "• retained artwork, caches and downloaded updates\n" +
+                            "• the saved sign-in session and cached account details\n\n" +
+                            "ReVibe restarts with a fresh, empty library. Your Supabase account and cloud data are not deleted, and the Windows app and other devices keep their own data.",
+                        style = RevibeType.body,
+                    )
+                    vm.resetAppDataError?.let {
+                        Text(
+                            it,
+                            style = RevibeType.caption,
+                            color = AuthError,
+                            modifier = Modifier.padding(top = 10.dp),
+                        )
+                    }
+                    vm.resetAppDataNotice?.let {
+                        Text(
+                            it,
+                            style = RevibeType.caption,
+                            color = RevibeColors.TextSecondary,
+                            modifier = Modifier.padding(top = 10.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { vm.resetAppData() },
+                    enabled = !vm.resettingAppData,
+                ) {
+                    Text(
+                        if (vm.resettingAppData) "Resetting…" else "Delete local data",
+                        color = RevibeColors.Danger,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        confirmReset = false
+                        vm.dismissResetAppDataMessages()
+                    },
+                    enabled = !vm.resettingAppData,
+                ) {
+                    Text("Cancel", color = RevibeColors.TextSecondary)
+                }
+            },
+        )
     }
 }
 

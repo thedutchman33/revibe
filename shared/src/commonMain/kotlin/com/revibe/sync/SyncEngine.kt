@@ -52,12 +52,13 @@ class SyncEngine(
     private val syncMutex = Mutex()
     private var started = false
     private var lastAccountId: String? = null
+    private var stateJob: Job? = null
     private var backgroundJob: Job? = null
 
     fun start() {
         if (started) return
         started = true
-        scope.launch {
+        stateJob = scope.launch {
             auth.state.collect { state ->
                 when (state) {
                     is AccountState.SignedIn -> {
@@ -97,6 +98,15 @@ class SyncEngine(
             }
         }
         scope.launch { refreshStatus() }
+    }
+
+    /** Stops all background work before the local store is deleted. */
+    fun stop() {
+        started = false
+        stateJob?.cancel()
+        backgroundJob?.cancel()
+        stateJob = null
+        backgroundJob = null
     }
 
     fun requestSync() {

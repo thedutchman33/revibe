@@ -238,6 +238,7 @@ fun createAndroidRevibe(context: Context, appVersion: String): AndroidRevibe {
         appScope = appScope,
         platformName = platformName,
         dataDirectory = context.filesDir.absolutePath,
+        dataReset = AndroidDataReset(context, store),
         appVersion = appVersion,
     )
     return AndroidRevibe(graph, engine, store, imageLoader)

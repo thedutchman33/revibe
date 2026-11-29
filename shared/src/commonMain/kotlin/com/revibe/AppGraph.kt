@@ -26,6 +26,19 @@ interface FolderPicker {
 }
 
 /**
+ * Deletes this installation's local data while leaving every cloud account and
+ * other device untouched. Implementations only remove their own platform's
+ * stores and never call a Supabase endpoint.
+ */
+interface AppDataReset {
+    /** Removes the local database, saved session, preferences and caches. */
+    suspend fun clearLocalData()
+
+    /** Starts a fresh process so closed databases and in-memory caches are gone. */
+    fun relaunch(): Boolean
+}
+
+/**
  * Explicit dependency graph. Small enough that a DI framework would add noise;
  * when Android/iOS targets land this is the one place that grows.
  */
@@ -51,6 +64,7 @@ class AppGraph(
     val appScope: CoroutineScope,
     val platformName: String,
     val dataDirectory: String,
+    val dataReset: AppDataReset,
     val appVersion: String,
 ) {
     /** One cache-coordinated Made for You pipeline per app graph. */

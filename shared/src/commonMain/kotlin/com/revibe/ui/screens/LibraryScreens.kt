@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
@@ -448,6 +449,7 @@ fun SettingsScreen(vm: AppViewModel) {
     val sync by vm.syncStatus.collectAsState()
     val update by vm.updateState.collectAsState()
     var showAbout by remember { mutableStateOf(false) }
+    var showResetData by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -569,6 +571,44 @@ fun SettingsScreen(vm: AppViewModel) {
                 }
             }
             item {
+                SettingsCard("Data & privacy", Icons.Rounded.DeleteForever) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = !vm.resettingAppData) { showResetData = true }
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Reset app data",
+                                style = RevibeType.bodyStrong,
+                                color = RevibeColors.Danger,
+                            )
+                            Text(
+                                "Delete this computer's library, history, caches and sign-in",
+                                style = RevibeType.caption,
+                                color = RevibeColors.TextSecondary,
+                            )
+                        }
+                        Icon(
+                            Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = RevibeColors.TextTertiary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Your Supabase account and cloud library are never deleted. The Android app is not affected.",
+                        style = RevibeType.caption,
+                        color = RevibeColors.TextTertiary,
+                    )
+                }
+            }
+            item {
                 SettingsCard("About ReVibe", Icons.Rounded.Info) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("Version", style = RevibeType.bodyStrong, color = RevibeColors.TextPrimary, modifier = Modifier.weight(1f))
@@ -590,6 +630,62 @@ fun SettingsScreen(vm: AppViewModel) {
                     ) {
                         Text("Licensing & compliance", style = RevibeType.bodyStrong, color = RevibeColors.TextPrimary, modifier = Modifier.weight(1f))
                         Icon(Icons.Rounded.ChevronRight, null, tint = RevibeColors.TextTertiary, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+
+        if (showResetData) {
+            Modal(
+                onDismiss = {
+                    if (!vm.resettingAppData) {
+                        showResetData = false
+                        vm.dismissResetAppDataMessages()
+                    }
+                },
+            ) {
+                Column {
+                    Text("Reset app data?", style = RevibeType.heading, color = RevibeColors.TextPrimary)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "This permanently deletes, on this computer only:\n" +
+                            "• playlists, liked songs and albums, followed artists\n" +
+                            "• listening and search history, local file index\n" +
+                            "• the saved sign-in session and cached account details\n" +
+                            "• artwork, lyrics caches and downloaded update files\n\n" +
+                            "A fresh, empty library is created and ReVibe restarts. Your Supabase account and cloud data are not changed, and the Android app and other devices keep their own data.",
+                        style = RevibeType.body,
+                        color = RevibeColors.TextSecondary,
+                    )
+                    vm.resetAppDataError?.let {
+                        Spacer(Modifier.height(10.dp))
+                        Text(it, style = RevibeType.caption, color = RevibeColors.Danger)
+                    }
+                    vm.resetAppDataNotice?.let {
+                        Spacer(Modifier.height(10.dp))
+                        Text(it, style = RevibeType.caption, color = RevibeColors.TextSecondary)
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RevibeButton(
+                            "Cancel",
+                            {
+                                showResetData = false
+                                vm.dismissResetAppDataMessages()
+                            },
+                            kind = ButtonKind.Ghost,
+                            enabled = !vm.resettingAppData,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        RevibeButton(
+                            if (vm.resettingAppData) "Resetting…" else "Delete local data",
+                            vm::resetAppData,
+                            enabled = !vm.resettingAppData,
+                        )
                     }
                 }
             }

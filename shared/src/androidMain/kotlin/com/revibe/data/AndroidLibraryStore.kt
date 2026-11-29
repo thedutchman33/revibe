@@ -1781,6 +1781,28 @@ class AndroidLibraryStore(
 
     fun close() = helper.close()
 
+    /**
+     * Empties every ReVibe table in one transaction. Used by the local-data reset:
+     * the schema is kept so the next launch has a working, empty library even if
+     * the operating system still holds the database file open.
+     */
+    suspend fun clearAllLocalData() = withDb { db ->
+        val tables = mutableListOf<String>()
+        db.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type='table' " +
+                "AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'android_%'",
+            null,
+        ).use { rows ->
+            while (rows.moveToNext()) tables += rows.getString(0)
+        }
+        tables.forEach { table ->
+            val quoted = table.replace("\"", "\"\"")
+            db.execSQL("DELETE FROM \"$quoted\"")
+        }
+        runCatching { db.execSQL("DELETE FROM sqlite_sequence") }
+        Unit
+    }
+
     private class Helper(context: Context) : SQLiteOpenHelper(context, "revibe.db", null, 2) {
         init {
             setWriteAheadLoggingEnabled(true)

@@ -278,6 +278,7 @@ fun createDesktopGraph(): AppGraph {
         appScope = appScope,
         platformName = platformName,
         dataDirectory = homeDir.absolutePath,
+        dataReset = DesktopDataReset(homeDir, store),
         appVersion = RevibeBuildInfo.version,
     )
 }

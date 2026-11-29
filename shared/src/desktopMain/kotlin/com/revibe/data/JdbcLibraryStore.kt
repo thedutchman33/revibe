@@ -82,6 +82,11 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
         mutex.withLock { block(connection) }
     }
 
+    /** Releases the SQLite handle so the data directory can be deleted. */
+    fun close() {
+        runCatching { connection.close() }
+    }
+
     private fun createSchema() {
         connection.createStatement().use { statement ->
             statement.execute(

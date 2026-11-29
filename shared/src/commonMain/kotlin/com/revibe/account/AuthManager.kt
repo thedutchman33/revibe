@@ -142,6 +142,18 @@ class AuthManager(
     }
 
     /**
+     * Forgets the device's saved session without contacting Supabase. A local
+     * data reset must never revoke a session or touch cloud account data.
+     */
+    suspend fun clearLocalSession() {
+        mutex.withLock {
+            session = null
+            runCatching { sessionStore.clear() }
+            _state.value = AccountState.SignedOut()
+        }
+    }
+
+    /**
      * Starts a PKCE recovery: the email carries a one-time code that only this
      * device can exchange, so an intercepted link is useless on its own.
      */

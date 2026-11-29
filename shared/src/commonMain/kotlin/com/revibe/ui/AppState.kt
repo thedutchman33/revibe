@@ -393,6 +393,14 @@ class AppViewModel(private val graph: AppGraph) {
     val dataDirectory = graph.dataDirectory
     val appVersion = graph.appVersion
 
+    /** True while the Reset app data flow is closing stores and deleting files. */
+    var resettingAppData by mutableStateOf(false)
+        private set
+    var resetAppDataError by mutableStateOf<String?>(null)
+        private set
+    var resetAppDataNotice by mutableStateOf<String?>(null)
+        private set
+
     private var searchJob: Job? = null
     private var addToPlaylistJob: Job? = null
     private var volumePersistJob: Job? = null
@@ -2482,6 +2490,44 @@ class AppViewModel(private val graph: AppGraph) {
 
     fun retryUpdate() {
         if (graph.updates.state.value.available != null) installUpdate() else checkForUpdates()
+    }
+
+    /**
+     * Deletes only this device's local data: library, history, caches, saved
+     * session and preferences. It never calls Supabase, so the account and the
+     * cloud library are untouched, and the platform reset only touches its own
+     * app's private storage.
+     */
+    fun resetAppData() {
+        if (resettingAppData) return
+        resettingAppData = true
+        resetAppDataError = null
+        resetAppDataNotice = null
+        scope.launch {
+            try {
+                graph.player.stop()
+                graph.sync.stop()
+                runCatching { graph.updates.shutdownLoop() }
+                graph.auth.clearLocalSession()
+                withContext(graph.io) { graph.dataReset.clearLocalData() }
+                // A successful relaunch replaces this process. If the build cannot
+                // restart itself, tell the user instead of using the closed DB.
+                if (!graph.dataReset.relaunch()) {
+                    resetAppDataNotice = "Local data was reset. Close and reopen ReVibe to finish."
+                    resettingAppData = false
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                resetAppDataError = error.message ?: "Could not reset local data. Close ReVibe and try again."
+                resettingAppData = false
+            }
+        }
+    }
+
+    fun dismissResetAppDataMessages() {
+        resetAppDataError = null
+        resetAppDataNotice = null
     }
 
     fun shutdown() {
