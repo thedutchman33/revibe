@@ -325,7 +325,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
 
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
