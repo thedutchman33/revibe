@@ -33,12 +33,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -80,7 +75,6 @@ import com.revibe.model.formatDuration
 import com.revibe.platform.currentTimeMillis
 import com.revibe.platform.relativeTime
 import com.revibe.playback.AutoplayState
-import com.revibe.playback.QueueOrigin
 import com.revibe.ui.AppViewModel
 import com.revibe.ui.RightTab
 import com.revibe.ui.theme.RevibeColors

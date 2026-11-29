@@ -11,13 +11,17 @@ val revibeAllowUnsignedUpdates = providers.gradleProperty("revibeAllowUnsignedUp
     .get()
 // Publishable cloud credentials are baked into packaged builds. The release
 // workflow passes them from repository secrets; env wins for local builds.
-val revibeSupabaseUrl = providers.gradleProperty("revibeSupabaseUrl")
-    .orElse(providers.environmentVariable("REVIBE_SUPABASE_URL"))
+// Check the environment first: gradle.properties deliberately declares these
+// as blank, and a present blank -P value would otherwise hide the secrets.
+val revibeSupabaseUrl = providers.environmentVariable("REVIBE_SUPABASE_URL")
+    .orElse(providers.gradleProperty("revibeSupabaseUrl"))
     .orElse("")
+    .map(String::trim)
     .get()
-val revibeSupabaseAnonKey = providers.gradleProperty("revibeSupabaseAnonKey")
-    .orElse(providers.environmentVariable("REVIBE_SUPABASE_ANON_KEY"))
+val revibeSupabaseAnonKey = providers.environmentVariable("REVIBE_SUPABASE_ANON_KEY")
+    .orElse(providers.gradleProperty("revibeSupabaseAnonKey"))
     .orElse("")
+    .map(String::trim)
     .get()
 val javacvVersion = "1.5.14"
 val javacppVersion = "1.5.14"
@@ -64,11 +68,22 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.compose.compiler)
+    alias(libs.plugins.android.kmp.library)
 }
 
 kotlin {
     jvm("desktop") {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_21) }
+    }
+
+    // Android reuses every repository, controller and UI-state class in
+    // commonMain; only the platform actuals and persistence live in androidMain.
+    android {
+        namespace = "com.revibe.shared.android"
+        compileSdk { version = release(libs.versions.androidCompileSdk.get().toInt()) }
+        minSdk = libs.versions.androidMinSdk.get().toInt()
+        androidResources.enable = true
+        compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }
 
     sourceSets {
@@ -101,6 +116,20 @@ kotlin {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
             implementation(libs.ktor.client.mock)
+        }
+
+        val androidMain by getting {
+            dependencies {
+                implementation(libs.ktor.client.okhttp)
+                implementation(libs.androidx.core.ktx)
+                implementation(libs.androidx.activity.compose)
+                implementation(libs.media3.exoplayer)
+                implementation(libs.media3.session)
+                implementation(libs.media3.common)
+                implementation(libs.media3.datasource)
+                implementation(libs.coil.core)
+                implementation(libs.coil.network.okhttp)
+            }
         }
 
         val desktopTest by getting {

@@ -2,8 +2,8 @@ name: Release Revibe
 
 # Every push to main is a release candidate. The workflow computes the next
 # version from the latest tag and the commits since it, runs the full test
-# suite, builds the Inno Setup EXE, upgrades a real installed release on a
-# clean Windows runner, and only then creates the tag and GitHub Release.
+# suite, builds the Inno Setup EXE and the Android APK, upgrades a real installed
+# release on a clean Windows runner, and only then creates the tag and GitHub Release.
 #
 # It never commits the version back to main, so it cannot trigger itself.
 on:
@@ -308,6 +308,70 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  android:
+    name: Build Android APK
+    needs: [prepare, test]
+    if: needs.prepare.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      # The installed release is signed with the local debug key. Release APKs
+      # must use that same key or Android rejects the update at install time.
+      - name: Restore stable Android signing key
+        shell: bash
+        env:
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ANDROID_DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::Add the ANDROID_DEBUG_KEYSTORE_BASE64 repository secret (base64 of ~/.android/debug.keystore) so release APKs match the installed signing key."
+            exit 1
+          fi
+          mkdir -p "$HOME/.android"
+          printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 -d > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+          if ! keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+            echo "::error::The restored keystore is not the default Android debug keystore (expected alias androiddebugkey with password android)."
+            exit 1
+          fi
+
+      - name: Build release APK
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          # Publishable (anon/publishable) values only; never a service-role key.
+          REVIBE_SUPABASE_URL: ${{ secrets.REVIBE_SUPABASE_URL }}
+          REVIBE_SUPABASE_ANON_KEY: ${{ secrets.REVIBE_SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          ./gradlew :androidApp:assembleRelease -PrevibeVersion="$VERSION" --no-daemon
+          apk="androidApp/build/outputs/apk/release/androidApp-release.apk"
+          test -f "$apk"
+          mkdir -p dist
+          cp "$apk" "dist/Revibe-$VERSION.apk"
+          sha256sum "dist/Revibe-$VERSION.apk" | cut -d' ' -f1 > "dist/Revibe-$VERSION.apk.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: revibe-android
+          path: dist/Revibe-*.apk
+          if-no-files-found: error
+          retention-days: 14
+
   install-test:
     name: Clean install and real EXE upgrade
     needs: [prepare, build]
@@ -359,8 +423,8 @@ jobs:
             (Join-Path $dir "Revibe.exe"),
             (Join-Path $dir "runtime\lib\modules"),
             (Join-Path $dir "app\skiko-windows-x64.dll"),
-            (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Revibe.lnk"),
-            (Join-Path $env:USERPROFILE "Desktop\Revibe.lnk")
+            (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\ReVibe.lnk"),
+            (Join-Path $env:USERPROFILE "Desktop\ReVibe.lnk")
           )) {
             if (-not (Test-Path -LiteralPath $path)) { throw "Missing after install: $path" }
           }
@@ -461,7 +525,7 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           $entry = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" |
-            Where-Object { $_.DisplayName -eq "Revibe" } |
+            Where-Object { $_.DisplayName -eq "ReVibe" } |
             Select-Object -First 1
           if ($null -eq $entry) { throw "Revibe is not registered after the upgrade." }
           if ($entry.DisplayVersion -ne $env:VERSION) {
@@ -501,10 +565,11 @@ jobs:
 
   publish:
     name: Tag and publish
-    needs: [prepare, install-test]
+    needs: [prepare, install-test, android]
     if: >-
       needs.prepare.outputs.should_release == 'true' &&
       needs.install-test.result == 'success' &&
+      needs.android.result == 'success' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name != 'workflow_dispatch' || github.event.inputs.dry_run != 'true')
     runs-on: ubuntu-latest
@@ -520,6 +585,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: revibe-installer
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: revibe-android
           path: dist
 
       - uses: actions/download-artifact@v4
@@ -559,8 +629,12 @@ jobs:
           $assetName = "Revibe-$env:VERSION-Setup.exe"
           $installer = Join-Path $PWD "dist/$assetName"
           if (-not (Test-Path -LiteralPath $installer)) { throw "Missing installer asset." }
+          $apkName = "Revibe-$env:VERSION.apk"
+          $apk = Join-Path $PWD "dist/$apkName"
+          if (-not (Test-Path -LiteralPath $apk)) { throw "Missing Android APK asset." }
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installer).Hash.ToLowerInvariant()
-          $sumLine = "$hash  $assetName`n"
+          $apkHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $apk).Hash.ToLowerInvariant()
+          $sumLine = "$hash  $assetName`n$apkHash  $apkName`n"
           [IO.File]::WriteAllText(
             (Join-Path $PWD "dist/SHA256SUMS.txt"),
             $sumLine,
@@ -585,7 +659,7 @@ jobs:
             ($manifest | ConvertTo-Json -Depth 4),
             (New-Object Text.UTF8Encoding($false))
           )
-          $body = $notes + "`n`n**SHA-256:** ``$hash```n"
+          $body = $notes + "`n`n**Windows SHA-256:** ``$hash```n`n**Android APK SHA-256:** ``$apkHash```n"
           [IO.File]::WriteAllText(
             (Join-Path $PWD "dist/release-body.md"),
             $body,
@@ -593,6 +667,8 @@ jobs:
           )
           "ASSET_NAME=$assetName" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "SHA256=$hash" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "APK_ASSET_NAME=$apkName" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "APK_SHA256=$apkHash" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Create tag and GitHub Release
         shell: pwsh
@@ -604,6 +680,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           gh release create $env:TAG `
             "dist/Revibe-$env:VERSION-Setup.exe" `
+            "dist/Revibe-$env:VERSION.apk" `
             "dist/SHA256SUMS.txt" `
             "dist/update-manifest.json" `
             --target ${{ github.sha }} `
@@ -621,5 +698,7 @@ jobs:
           "## Revibe $env:VERSION published" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
           "- Release: https://github.com/${{ github.repository }}/releases/tag/$env:TAG" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
           "- Installer: ``$env:ASSET_NAME``" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
-          "- SHA-256: ``$env:SHA256``" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          "- Android APK: ``$env:APK_ASSET_NAME``" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          "- Installer SHA-256: ``$env:SHA256``" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          "- Android APK SHA-256: ``$env:APK_SHA256``" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
           "- Update feed: https://github.com/${{ github.repository }}/releases/latest/download/update-manifest.json" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append

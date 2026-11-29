@@ -70,8 +70,8 @@ class HomepagePlanTest {
     fun `new user plan is discovery only with no getting started card`() {
         val plan = HomepageSectionManager.plan(snapshot(), hasRecentHistory = false)
         assertEquals(UserMaturity.NEW, plan.maturity)
-        assertEquals(listOf(HomepageSectionKind.DISCOVERY), plan.sections)
-        assertFalse(HomepageSectionKind.MADE_FOR_YOU in plan.sections)
+        assertEquals(listOf(HomepageSectionKind.INDIA_HITS, HomepageSectionKind.DISCOVERY), plan.sections)
+        assertTrue(HomepageSectionKind.INDIA_HITS in plan.sections)
     }
 
     @Test
@@ -80,7 +80,7 @@ class HomepagePlanTest {
             snapshot(playlists = 2),
             hasRecentHistory = false,
         )
-        assertFalse(HomepageSectionKind.MADE_FOR_YOU in withPlaylists.sections)
+        assertTrue(HomepageSectionKind.INDIA_HITS in withPlaylists.sections)
         assertFalse(HomepageSectionKind.RECENTLY_PLAYED in withPlaylists.sections)
         assertEquals(HomepageSectionKind.DISCOVERY, withPlaylists.sections.last())
     }
@@ -98,7 +98,7 @@ class HomepagePlanTest {
             ),
             hasRecentHistory = true,
         )
-        assertTrue(HomepageSectionKind.MADE_FOR_YOU in plan.sections)
+        assertTrue(HomepageSectionKind.INDIA_HITS in plan.sections)
         assertTrue(HomepageSectionKind.TOP_MIXES in plan.sections)
         assertTrue(HomepageSectionKind.RECENTLY_PLAYED in plan.sections)
     }

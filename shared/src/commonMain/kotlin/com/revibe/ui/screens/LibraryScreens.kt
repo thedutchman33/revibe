@@ -35,9 +35,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -54,7 +52,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,7 +66,6 @@ import androidx.compose.material3.HorizontalDivider
 import com.revibe.ui.components.MediaCard
 import com.revibe.ui.components.Modal
 import com.revibe.ui.components.RevibeButton
-import com.revibe.ui.components.RevibeSwitch
 import com.revibe.ui.components.SeekBar
 import com.revibe.ui.components.SectionHeader
 import com.revibe.ui.components.ToggleRow
@@ -573,7 +569,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 }
             }
             item {
-                SettingsCard("About Revibe", Icons.Rounded.Info) {
+                SettingsCard("About ReVibe", Icons.Rounded.Info) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("Version", style = RevibeType.bodyStrong, color = RevibeColors.TextPrimary, modifier = Modifier.weight(1f))
                         Text(vm.appVersion, style = RevibeType.body, color = RevibeColors.TextSecondary)
@@ -605,7 +601,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     Text("Licensing & compliance", style = RevibeType.heading, color = RevibeColors.TextPrimary)
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "Revibe links InnerTubeX v0.13.1 and QuackJS (both GPL-3.0), so this combined application is distributed under GPL-3.0. Corresponding source is available with the project. Catalog metadata and artwork come from the online catalog; extraction is subject to the service's terms. Lyrics come from LRCLIB. Biographies come from Wikipedia under CC BY-SA 4.0 and are attributed in the interface.",
+                        "ReVibe links InnerTubeX v0.13.1 and QuackJS (both GPL-3.0), so this combined application is distributed under GPL-3.0. Corresponding source is available with the project. Catalog metadata and artwork come from the online catalog; extraction is subject to the service's terms. Lyrics come from LRCLIB. Biographies come from Wikipedia under CC BY-SA 4.0 and are attributed in the interface.",
                         style = RevibeType.body,
                         color = RevibeColors.TextSecondary,
                     )
@@ -651,7 +647,7 @@ private fun SettingsUpdateRow(vm: AppViewModel, update: UpdateState) {
         )
         Column(Modifier.weight(1f)) {
             Text(
-                if (available != null) "Revibe ${available.version}" else "Software updates",
+                if (available != null) "ReVibe ${available.version}" else "Software updates",
                 style = RevibeType.bodyStrong,
                 color = RevibeColors.TextPrimary,
             )

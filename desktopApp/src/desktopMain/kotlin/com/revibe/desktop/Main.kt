@@ -30,6 +30,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
@@ -89,7 +90,8 @@ fun main() {
 
         Window(
             onCloseRequest = closeApp,
-            title = "Revibe",
+            title = "ReVibe",
+            icon = painterResource("revibe.png"),
             state = windowState,
             undecorated = true,
             onPreviewKeyEvent = keyHandler@{ event ->
@@ -181,7 +183,8 @@ fun main() {
             )
             Window(
                 onCloseRequest = vm::exitMiniplayer,
-                title = "Revibe Miniplayer",
+                title = "ReVibe Miniplayer",
+                icon = painterResource("revibe.png"),
                 state = miniState,
                 undecorated = true,
                 transparent = true,
@@ -240,14 +243,21 @@ private fun RowScope.WindowControls(
 }
 
 private object AppIcon {
+    private val iconSizes = listOf(16, 24, 32, 48, 64, 128, 256)
+
     fun load(): Image? = runCatching {
         AppIcon::class.java.getResourceAsStream("/revibe.png")?.use { ImageIO.read(it) }
     }.getOrNull()
 
     fun applyTo(window: java.awt.Window) {
-        val image = load() ?: return
-        window.setIconImage(image)
-        WindowsAppIdentity.applyIcon(image)
+        val source = load() ?: return
+        // Windows picks the closest frame for the taskbar, Alt-Tab and high-DPI
+        // title surfaces. Supplying only one bitmap lets it reuse a stale icon.
+        val images = iconSizes.map { size ->
+            source.getScaledInstance(size, size, Image.SCALE_SMOOTH)
+        }
+        window.setIconImages(images)
+        WindowsAppIdentity.applyIcon(images.last())
     }
 }
 

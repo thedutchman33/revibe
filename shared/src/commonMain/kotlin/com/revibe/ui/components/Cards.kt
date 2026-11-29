@@ -81,6 +81,7 @@ fun MediaCard(
     item: MediaItem,
     onOpen: () -> Unit,
     onPlay: (() -> Unit)? = null,
+    onRemove: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     cardWidth: Int = 132,
 ) {
@@ -103,6 +104,26 @@ fun MediaCard(
                     .scale(scale),
                 cornerRadius = if (item.round) (cardWidth / 2).dp else 4.dp,
             )
+            if (onRemove != null) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = (-6).dp, y = 6.dp)
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .clickable(onClick = onRemove)
+                        .pointerHoverIcon(PointerIcon.Hand),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = "Remove from recently played",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
             if (hovered && onPlay != null) {
                 Box(
                     Modifier

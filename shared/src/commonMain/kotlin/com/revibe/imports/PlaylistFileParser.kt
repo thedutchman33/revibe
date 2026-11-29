@@ -270,7 +270,6 @@ private object PlaylistFileParser {
     private val POSITION_HEADERS = setOf("position", "trackposition", "index", "tracknumber", "no")
 }
 
-enum class PlaylistFileFormat { CSV, TXT, M3U, M3U8, XSPF }
 
 /** Public parser entry point. Throws [IllegalArgumentException] for unusable files. */
 fun parsePlaylistFile(fileName: String, text: String): PlaylistFilePreview {

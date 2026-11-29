@@ -33,7 +33,6 @@ import com.revibe.ui.Route
 import com.revibe.ui.theme.RevibeColors
 import com.revibe.ui.theme.RevibeType
 import com.revibe.update.UpdatePhase
-import com.revibe.update.UpdateState
 
 /**
  * Non-modal update notice. It sits above the player, never covers transport
@@ -85,7 +84,7 @@ fun UpdateNotice(vm: AppViewModel) {
                         if (update != null) {
                             "Installed ${state.currentVersion} · Available ${update.version}"
                         } else {
-                            "Revibe ${state.currentVersion}"
+                            "ReVibe ${state.currentVersion}"
                         },
                         style = RevibeType.caption,
                         color = RevibeColors.TextSecondary,
@@ -150,7 +149,7 @@ fun UpdateNotice(vm: AppViewModel) {
                         Spacer(Modifier.width(9.dp))
                         Text(
                             if (state.phase == UpdatePhase.INSTALLING) {
-                                "The installer continues after Revibe closes."
+                                "The installer continues after ReVibe closes."
                             } else {
                                 "Checking the download before it is opened."
                             },

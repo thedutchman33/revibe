@@ -46,7 +46,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -471,11 +470,6 @@ fun MiniBadge(text: String, modifier: Modifier = Modifier, color: Color = Revibe
 @Composable
 fun HDivider(modifier: Modifier = Modifier, color: Color = RevibeColors.OutlineSoft) {
     Box(modifier.fillMaxWidth().height(1.dp).background(color))
-}
-
-@Composable
-fun VDivider(modifier: Modifier = Modifier, height: Dp = 16.dp) {
-    Spacer(modifier.width(1.dp).height(height).background(RevibeColors.Outline))
 }
 
 /** Lightweight modal overlay. Avoids platform dialog behaviour differences. */

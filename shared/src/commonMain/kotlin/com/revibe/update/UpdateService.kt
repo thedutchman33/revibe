@@ -191,8 +191,8 @@ class UpdateService(
             if (!update.downloadUrl.startsWith("https://", ignoreCase = true)) {
                 throw UpdateException("The installer URL is not HTTPS.")
             }
-            val installerExtension = windowsInstallerExtension(update.downloadUrl)
-                ?: throw UpdateException("This release does not provide a Windows EXE or MSI installer.")
+            val installerExtension = installerExtensionFor(update.downloadUrl, config.installerExtensions)
+                ?: throw UpdateException(unsupportedInstallerMessage())
 
             val safeVersion = update.version.replace(Regex("[^0-9A-Za-z._-]"), "_")
             val destination =
@@ -200,7 +200,7 @@ class UpdateService(
             _state.value = _state.value.copy(
                 phase = UpdatePhase.DOWNLOADING,
                 available = update,
-                message = "Downloading Revibe ${update.version}…",
+                message = "Downloading ReVibe ${update.version}…",
                 progress = 0f,
                 notify = true,
             )
@@ -215,7 +215,7 @@ class UpdateService(
                     _state.value = _state.value.copy(
                         phase = UpdatePhase.DOWNLOADING,
                         progress = percent / 100f,
-                        message = "Downloading Revibe ${update.version}… $percent%",
+                        message = "Downloading ReVibe ${update.version}… $percent%",
                     )
                 }
             }
@@ -267,7 +267,7 @@ class UpdateService(
             _state.value = _state.value.copy(
                 phase = UpdatePhase.INSTALLING,
                 progress = null,
-                message = "Closing Revibe and running the verified installer…",
+                message = "Closing ReVibe and running the verified installer…",
                 notify = true,
             )
             val handoff = installer.launch(destination, update.version)
@@ -276,6 +276,19 @@ class UpdateService(
                 throw UpdateException(handoff.message ?: "The installer could not be started.")
             }
             onShutdownRequested?.invoke()
+            // Desktop exits into the installer. On Android the package installer can
+            // be dismissed, so never leave the UI stuck on "Installing" forever.
+            scope.launch {
+                delay(120_000L)
+                val current = _state.value
+                if (current.phase == UpdatePhase.INSTALLING && current.available?.version == update.version) {
+                    _state.value = current.copy(
+                        phase = UpdatePhase.AVAILABLE,
+                        message = "The installer was not completed. Tap Install update to try again.",
+                        notify = true,
+                    )
+                }
+            }
             return true
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -285,7 +298,7 @@ class UpdateService(
             _state.value = _state.value.copy(
                 phase = UpdatePhase.ERROR,
                 message = "The updater is missing a required runtime component. " +
-                    "Reinstall Revibe from the official installer and try again.",
+                    "Reinstall ReVibe from the official installer and try again.",
                 progress = null,
                 notify = true,
             )
@@ -314,7 +327,7 @@ class UpdateService(
         rememberedRemind = clock() + remindCooldownMs
         _state.value = current.copy(
             notify = false,
-            message = "We'll remind you about Revibe ${update.version} later.",
+            message = "We'll remind you about ReVibe ${update.version} later.",
         )
         scope.launch {
             val stored = runCatching { stateStore.load() }.getOrDefault(StoredUpdateState())
@@ -329,7 +342,7 @@ class UpdateService(
         rememberedSkip = update.version
         _state.value = current.copy(
             notify = false,
-            message = "You skipped Revibe ${update.version}.",
+            message = "You skipped ReVibe ${update.version}.",
         )
         scope.launch {
             val stored = runCatching { stateStore.load() }.getOrDefault(StoredUpdateState())
@@ -365,8 +378,8 @@ class UpdateService(
         val downloadUrl = manifest.downloadUrl
             ?.takeIf { it.startsWith("https://", ignoreCase = true) }
             ?: throw UpdateException("The update has no HTTPS download URL.")
-        if (windowsInstallerExtension(downloadUrl) == null) {
-            throw UpdateException("The update does not provide a Windows EXE or MSI installer.")
+        if (installerExtensionFor(downloadUrl, config.installerExtensions) == null) {
+            throw UpdateException(unsupportedInstallerMessage())
         }
         val sha = manifest.sha256
             ?.trim()
@@ -394,14 +407,14 @@ class UpdateService(
             _state.value = _state.value.copy(
                 phase = UpdatePhase.INSTALLED,
                 available = null,
-                message = "Updated to Revibe ${result.targetVersion}.",
+                message = "Updated to ReVibe ${result.targetVersion}.",
                 progress = null,
                 notify = true,
             )
         } else if (result.succeeded) {
             _state.value = _state.value.copy(
                 phase = UpdatePhase.ERROR,
-                message = "The installer finished, but Revibe is still version ${config.currentVersion}.",
+                message = "The installer finished, but ReVibe is still version ${config.currentVersion}.",
                 progress = null,
                 notify = true,
             )
@@ -418,6 +431,14 @@ class UpdateService(
         }
     }
 
+    private fun unsupportedInstallerMessage(): String =
+        if (config.installerExtensions == listOf("exe", "msi")) {
+            "This release does not provide a Windows EXE or MSI installer."
+        } else {
+            "This release does not provide a supported installer " +
+                "(${config.installerExtensions.joinToString(", ") { it.uppercase() }})."
+        }
+
     private fun Boolean?.orFalse(): Boolean = this == true
 
     private companion object {
@@ -432,11 +453,10 @@ class UpdateService(
 }
 
 /** Returns the supported installer extension, or null for an unsafe or unsupported URL. */
-internal fun windowsInstallerExtension(url: String): String? {
+internal fun windowsInstallerExtension(url: String): String? =
+    installerExtensionFor(url, listOf("exe", "msi"))
+
+internal fun installerExtensionFor(url: String, extensions: List<String>): String? {
     val path = url.substringBefore('?').substringBefore('#')
-    return when {
-        path.endsWith(".exe", ignoreCase = true) -> "exe"
-        path.endsWith(".msi", ignoreCase = true) -> "msi"
-        else -> null
-    }
+    return extensions.firstOrNull { path.endsWith(".$it", ignoreCase = true) }
 }

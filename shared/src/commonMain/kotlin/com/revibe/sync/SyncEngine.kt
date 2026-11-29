@@ -6,7 +6,6 @@ import com.revibe.account.AuthManager
 import com.revibe.account.StoredSession
 import com.revibe.model.Artist
 import com.revibe.model.PlaylistTrackEntry
-import com.revibe.model.Track
 import com.revibe.platform.currentTimeMillis
 import com.revibe.platform.isoToMillis
 import com.revibe.settings.SettingsRepository
@@ -169,7 +168,9 @@ class SyncEngine(
                 searchHistorySynced = settings.settings.value.syncSearchHistory,
                 deviceId = store.deviceId(),
             )
-            _events.tryEmit(SyncEvent.DATA_CHANGED)
+            // Only runCycle emits DATA_CHANGED, and only when a pull actually
+            // changed local data. A successful empty sync must not make Home
+            // reload its catalog every 60 seconds.
             return true
         } catch (error: CancellationException) {
             throw error

@@ -13,20 +13,34 @@ class SettingsRepository(private val store: LibraryStore) {
 
     suspend fun load() {
         val current = _settings.value
+        val stored = store.getSettings(SETTING_KEYS)
         _settings.value = current.copy(
-            market = store.getSetting("market") ?: current.market,
-            volume = store.getSetting("volume")?.toFloatOrNull() ?: current.volume,
-            showRightPanel = store.getSetting("showRightPanel")?.toBooleanStrictOrNull() ?: current.showRightPanel,
-            compactSidebar = store.getSetting("compactSidebar")?.toBooleanStrictOrNull() ?: current.compactSidebar,
+            market = stored["market"] ?: current.market,
+            volume = stored["volume"]?.toFloatOrNull() ?: current.volume,
+            showRightPanel = stored["showRightPanel"]?.toBooleanStrictOrNull() ?: current.showRightPanel,
+            compactSidebar = stored["compactSidebar"]?.toBooleanStrictOrNull() ?: current.compactSidebar,
             // Migrate pre-Spotify-parity layouts that were saved narrower than the
             // library rail can now render; keep deliberate widths above the minimum.
-            leftPanelWidth = store.getSetting("leftPanelWidth")?.toFloatOrNull()
+            leftPanelWidth = stored["leftPanelWidth"]?.toFloatOrNull()
                 ?.takeIf { it >= LayoutSpec.LEFT_MIN }
                 ?.let(LayoutSpec::clampLeft) ?: current.leftPanelWidth,
-            rightPanelWidth = store.getSetting("rightPanelWidth")?.toFloatOrNull()
+            rightPanelWidth = stored["rightPanelWidth"]?.toFloatOrNull()
                 ?.let(LayoutSpec::clampRight) ?: current.rightPanelWidth,
-            autoplayEnabled = store.getSetting("autoplayEnabled")?.toBooleanStrictOrNull() ?: current.autoplayEnabled,
-            syncSearchHistory = store.getSetting("syncSearchHistory")?.toBooleanStrictOrNull() ?: current.syncSearchHistory,
+            autoplayEnabled = stored["autoplayEnabled"]?.toBooleanStrictOrNull() ?: current.autoplayEnabled,
+            syncSearchHistory = stored["syncSearchHistory"]?.toBooleanStrictOrNull() ?: current.syncSearchHistory,
+        )
+    }
+
+    private companion object {
+        val SETTING_KEYS = listOf(
+            "market",
+            "volume",
+            "showRightPanel",
+            "compactSidebar",
+            "leftPanelWidth",
+            "rightPanelWidth",
+            "autoplayEnabled",
+            "syncSearchHistory",
         )
     }
 

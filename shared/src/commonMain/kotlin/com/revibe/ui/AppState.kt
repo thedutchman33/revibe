@@ -1,9 +1,9 @@
 package com.revibe.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import com.revibe.AppGraph
 import com.revibe.account.AccountState
 import com.revibe.imports.ImportCategorySelection
@@ -14,6 +14,7 @@ import com.revibe.imports.MatchStatus
 import com.revibe.imports.PlaylistFilePreview
 import com.revibe.imports.SpotifyMatchedArchive
 import com.revibe.account.AuthException
+import com.revibe.account.AuthValidation
 import com.revibe.catalog.ArtistKnowledge
 import com.revibe.model.Album
 import com.revibe.model.AlbumDetail
@@ -25,6 +26,7 @@ import com.revibe.model.PlayedTrack
 import com.revibe.model.Playlist
 import com.revibe.model.PlaylistTrackEntry
 import com.revibe.model.ScanReport
+import com.revibe.model.SearchKind
 import com.revibe.model.SearchResults
 import com.revibe.model.Track
 import com.revibe.model.UserActivitySnapshot
@@ -33,13 +35,12 @@ import com.revibe.lyrics.Lyrics
 import com.revibe.personalization.HomepagePlan
 import com.revibe.personalization.HomepageSectionKind
 import com.revibe.personalization.HomepageSectionManager
-import com.revibe.personalization.RecommendedAlbum
-import com.revibe.personalization.RecommendedContentType
 import com.revibe.personalization.UserMaturity
 import com.revibe.playback.PlaybackSession
 import com.revibe.ui.theme.RevibeColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -54,6 +55,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 sealed interface Route {
     data object Home : Route
@@ -84,6 +89,7 @@ enum class HomeCategory(val label: String) {
 }
 
 /** A single card in a shelf, independent of whether it is a track, album or artist. */
+@Serializable
 data class MediaItem(
     val id: String,
     val title: String,
@@ -95,12 +101,38 @@ data class MediaItem(
     val artist: Artist? = null,
 )
 
+@Serializable
 data class Shelf(
     val id: String,
     val title: String,
     val subtitle: String? = null,
     val items: List<MediaItem> = emptyList(),
 )
+
+@Serializable
+private data class HomeShelfCache(
+    val market: String,
+    val discovery: List<Shelf> = emptyList(),
+    val personal: List<Shelf> = emptyList(),
+    val india: Shelf? = null,
+    val savedAt: Long = 0L,
+)
+
+private val homeCacheJson = Json { ignoreUnknownKeys = true; isLenient = true }
+private const val HOME_CACHE_KEY = "home_shelves_v1"
+
+private data class HomeLocalData(
+    val activity: UserActivitySnapshot,
+    val recent: List<Track>,
+    val history: List<PlayedTrack>,
+    val followed: List<Artist>,
+    val playlists: List<Playlist>,
+    val recentPlaylists: List<PlayedPlaylist>,
+) {
+    val hasContent: Boolean
+        get() = recent.isNotEmpty() || history.isNotEmpty() || followed.isNotEmpty() ||
+            playlists.isNotEmpty() || recentPlaylists.isNotEmpty()
+}
 
 data class PlaylistDetail(
     val playlist: Playlist,
@@ -142,6 +174,8 @@ class AppViewModel(private val graph: AppGraph) {
         private set
     var personalShelves by mutableStateOf<List<Shelf>>(emptyList())
         private set
+    var indiaHits by mutableStateOf<Shelf?>(null)
+        private set
     var recentHistory by mutableStateOf<List<PlayedTrack>>(emptyList())
         private set
     var homeCategory by mutableStateOf(HomeCategory.ALL)
@@ -155,6 +189,18 @@ class AppViewModel(private val graph: AppGraph) {
 
     /** Playlists with a real persisted play, newest first. Drives the home grid. */
     var recentlyPlayedPlaylists by mutableStateOf<List<PlayedPlaylist>>(emptyList())
+
+    /** Up to four distinct track artworks for every library playlist, used for mosaics. */
+    var playlistCollageArtworks by mutableStateOf<Map<String, List<String>>>(emptyMap())
+        private set
+
+    /**
+     * Catalog album covers for Home cards. The play history only knows the
+     * played track's thumbnail, which is often a single or video cover; resolving
+     * by album id keeps every album card in step with its detail page.
+     */
+    private val albumArtworkCache = mutableStateMapOf<String, String>()
+    private val albumArtworkInFlight = mutableSetOf<String>()
 
     /** Library collection that started the current queue, used to highlight it in Your Library. */
     var playingPlaylistId by mutableStateOf<String?>(null)
@@ -172,8 +218,25 @@ class AppViewModel(private val graph: AppGraph) {
         private set
     var searchTab by mutableStateOf(0)
         private set
+    var searchMoreLoading by mutableStateOf(false)
+        private set
     var recentSearches by mutableStateOf<List<String>>(emptyList())
         private set
+
+    private val currentSearchKind: SearchKind?
+        get() = when (searchTab) {
+            0 -> SearchKind.SONGS
+            1 -> SearchKind.ALBUMS
+            2 -> SearchKind.ARTISTS
+            3 -> SearchKind.PLAYLISTS
+            else -> null
+        }
+
+    /** True while the active tab still has a provider continuation to load. */
+    val searchHasMore: Boolean
+        get() = currentSearchKind?.let { kind ->
+            searchResults?.continuations?.tokenFor(kind) != null
+        } == true
 
     var libraryTab by mutableStateOf(0)
         private set
@@ -244,6 +307,9 @@ class AppViewModel(private val graph: AppGraph) {
 
     /** Catalog artwork first, then a matched enrichment provider. */
     var currentArtworkUrl by mutableStateOf<String?>(null)
+
+    /** Guards player surfaces against painting the previous track's resolved cover. */
+    var currentArtworkTrackId by mutableStateOf<String?>(null)
         private set
     var lyrics by mutableStateOf<Lyrics?>(null)
         private set
@@ -257,6 +323,8 @@ class AppViewModel(private val graph: AppGraph) {
         private set
     var showCreatePlaylist by mutableStateOf(false)
     var showAuthModal by mutableStateOf(false)
+    var authStartSignUp by mutableStateOf(false)
+        private set
     var addToPlaylistTrack by mutableStateOf<Track?>(null)
     var nowPlayingExpanded by mutableStateOf(false)
     var miniplayer by mutableStateOf(false)
@@ -309,6 +377,13 @@ class AppViewModel(private val graph: AppGraph) {
     var accountNotice by mutableStateOf<String?>(null)
         private set
 
+    /** Set once the recovery link has been exchanged; the UI asks for a new password. */
+    var passwordResetReady by mutableStateOf(false)
+        private set
+    var passwordResetBusy by mutableStateOf(false)
+        private set
+    private var passwordRecoveryJob: Job? = null
+
     val playerState = graph.player.state
     val youtubeStatus = graph.youtube.status
     val youtubeDiagnostic = graph.youtube.diagnostic
@@ -325,6 +400,28 @@ class AppViewModel(private val graph: AppGraph) {
     private var toastJob: Job? = null
     private var lastSessionSignature: String? = null
     private var lastSessionBucket: Long = -1L
+    private var homeJob: Job? = null
+    private var libraryRefreshStarted = false
+
+    /**
+     * Decode the paint-sized Home cache on a worker as soon as the view model
+     * exists, so the first composition can already contain real shelves. The
+     * full library and network refresh still happen afterwards.
+     */
+    private val homeCacheWarmup: Deferred<HomeShelfCache?> = scope.async(Dispatchers.Default) {
+        val cached = withContext(graph.io) {
+            runCatching {
+                graph.library.readCache(HOME_CACHE_KEY)
+                    ?.let { homeCacheJson.decodeFromString<HomeShelfCache>(it) }
+            }.getOrNull()
+        }
+        if (cached != null) {
+            shelves = cached.discovery
+            personalShelves = cached.personal
+            homeLoading = false
+        }
+        cached
+    }
 
     init {
         graph.updates.start()
@@ -338,16 +435,32 @@ class AppViewModel(private val graph: AppGraph) {
             rightPanelVisible = loaded.showRightPanel
             graph.player.setVolume(loaded.volume)
             graph.player.setAutoplayEnabled(loaded.autoplayEnabled)
-            val restoredSession = withContext(graph.io) {
-                runCatching { graph.playbackSession.load() }.getOrNull()
-            }
-            if (restoredSession != null) graph.player.restoreSession(restoredSession)
-            startPlaybackSessionPersistence()
-            refreshLibrary()
+            // Home owns the local database during startup; full library hydration
+            // and playback restoration wait until its local snapshot is applied.
             loadHome()
-            recentSearches = runCatching {
-                withContext(graph.io) { graph.library.searchHistory(8).map { it.query } }
-            }.getOrDefault(emptyList())
+            launch {
+                // Older imports saved rows without a length. Fill them from the
+                // provider once per launch until every saved track has one.
+                delay(1_500)
+                backfillMissingDurations()
+            }
+            launch {
+                // These are useful but not needed for the first home frame.
+                delay(500)
+                recentSearches = runCatching {
+                    withContext(graph.io) { graph.library.searchHistory(8).map { it.query } }
+                }.getOrDefault(emptyList())
+            }
+            launch {
+                // Restoring the queue resolves a stream and grows the Media3
+                // session; keep that work off the cold-start path.
+                delay(900)
+                val restoredSession = withContext(graph.io) {
+                    runCatching { graph.playbackSession.load() }.getOrNull()
+                }
+                if (restoredSession != null) graph.player.restoreSession(restoredSession)
+                startPlaybackSessionPersistence()
+            }
 
             launch {
                 graph.settings.settings
@@ -380,12 +493,15 @@ class AppViewModel(private val graph: AppGraph) {
                 }
             }
 
-            graph.auth.restore()
-            if (graph.auth.state.value is AccountState.SignedIn && !graph.sync.claimLocalLibrary()) {
-                graph.auth.signOut()
-                authError = "This device's local library is linked to a different account. Sign in with that account to keep it."
+            launch {
+                delay(1200)
+                graph.auth.restore()
+                if (graph.auth.state.value is AccountState.SignedIn && !graph.sync.claimLocalLibrary()) {
+                    graph.auth.signOut()
+                    authError = "This device's local library is linked to a different account. Sign in with that account to keep it."
+                }
+                graph.sync.start()
             }
-            graph.sync.start()
         }
         scope.launch {
             graph.player.state
@@ -397,6 +513,7 @@ class AppViewModel(private val graph: AppGraph) {
                     lyrics = null
                     artistKnowledge = null
                     currentArtworkUrl = track?.artworkUrl
+                    currentArtworkTrackId = track?.id
                     if (track == null) return@collectLatest
                     launch { loadAccent(track) }
                     launch { loadLyrics(track) }
@@ -456,6 +573,14 @@ class AppViewModel(private val graph: AppGraph) {
     }
 
     fun openAlbum(album: Album) {
+        // Older builds stored playlists in the album table. Drop that row as soon as
+        // the playlist is opened again so it stops showing under Albums.
+        if (album.isPlaylist && likedAlbums.any { it.id == album.id }) {
+            scope.launch {
+                withContext(graph.io) { runCatching { graph.library.toggleLikedAlbum(album) } }
+                likedAlbums = likedAlbums.filterNot { it.id == album.id }
+            }
+        }
         navigate(Route.AlbumRoute(album.id))
     }
 
@@ -495,6 +620,12 @@ class AppViewModel(private val graph: AppGraph) {
 
     fun openLiked() = navigate(Route.Liked)
     fun openAuthModal() {
+        authStartSignUp = false
+        showAuthModal = true
+    }
+
+    fun openSignUp() {
+        authStartSignUp = true
         showAuthModal = true
     }
 
@@ -516,46 +647,106 @@ class AppViewModel(private val graph: AppGraph) {
         homeLoading = true
         homeError = null
         val currentMarket = graph.settings.settings.value.market
-        scope.launch {
-            runCatching {
-                coroutineScope {
-                    val activityTask = async { graph.library.activity() }
-                    val recentTask = async { graph.library.recentlyPlayed(12) }
-                    val historyTask = async { graph.library.recentHistory(24) }
-                    val followedTask = async { graph.library.followedArtists() }
-                    val playlistsTask = async { graph.library.playlists() }
-                    val recentPlaylistsTask = async { graph.library.recentlyPlayedPlaylists(8) }
 
-                    val activity = activityTask.await()
-                    val recent = recentTask.await()
-                    val history = historyTask.await()
-                    val followed = followedTask.await()
-                    val playlists = playlistsTask.await()
-                    val recentPlaylists = recentPlaylistsTask.await()
-                    // A played playlist is real recent history even before the first track row lands.
-                    val plan = HomepageSectionManager.plan(activity, recent.isNotEmpty() || recentPlaylists.isNotEmpty())
-                    val discovery = loadDiscoveryShelves(currentMarket)
-                    val personal = loadPersonalShelves(activity, plan, currentMarket, history)
-                    HomeData(activity, plan, recent, history, followed, playlists, recentPlaylists, discovery, personal)
-                }
-            }.onSuccess { data ->
-                activity = data.activity
-                maturity = data.plan.maturity
-                homePlan = data.plan
-                recentTracks = data.recent
-                recentHistory = data.history
-                followedArtistCards = data.followed
-                playlists = data.playlists
-                recentlyPlayedPlaylists = data.recentPlaylists
-                shelves = data.discovery
-                personalShelves = data.personal
+        homeJob?.cancel()
+        homeJob = scope.launch {
+            // Previously fetched shelves paint on the first frame; the network
+            // refresh below replaces them without blanking the page.
+            val cached = homeCacheWarmup.await()
+                ?.takeIf { it.market.equals(currentMarket, ignoreCase = true) }
+            if (cached != null) {
+                shelves = cached.discovery
+                personalShelves = cached.personal
+                indiaHits = cached.india
                 homeLoading = false
-                if (data.discovery.isEmpty() && data.personal.isEmpty()) {
-                    homeError = "The catalog did not return anything. Check your connection and try again."
+            }
+
+            // Catalog and local reads run together. The local snapshot is applied
+            // as soon as it lands instead of waiting for the slowest network shelf.
+            val discoveryTask = async {
+                runCatching { loadDiscoveryShelves(currentMarket) }.getOrDefault(emptyList())
+            }
+            val indiaTask = async { loadIndiaHits(currentMarket) }
+            val local = withContext(graph.io) {
+                runCatching {
+                    HomeLocalData(
+                        activity = graph.library.activity(),
+                        recent = graph.library.recentlyPlayed(12),
+                        history = graph.library.recentHistory(24),
+                        followed = graph.library.followedArtists(),
+                        playlists = graph.library.playlists(),
+                        recentPlaylists = graph.library.recentlyPlayedPlaylists(8),
+                    )
+                }.getOrNull()
+            }
+
+            val plan = local?.let {
+                HomepageSectionManager.plan(
+                    it.activity,
+                    it.recent.isNotEmpty() || it.recentPlaylists.isNotEmpty(),
+                )
+            } ?: HomepageSectionManager.plan(UserActivitySnapshot(), false)
+
+            if (local != null) {
+                activity = local.activity
+                maturity = plan.maturity
+                homePlan = plan
+                recentTracks = local.recent
+                recentHistory = local.history
+                followedArtistCards = local.followed
+                playlists = local.playlists
+                recentlyPlayedPlaylists = local.recentPlaylists
+                val hasVisibleLocal = local.playlists.isNotEmpty() ||
+                    local.recent.isNotEmpty() ||
+                    local.recentPlaylists.isNotEmpty() ||
+                    local.history.isNotEmpty()
+                if (cached != null || hasVisibleLocal) homeLoading = false
+
+                // Library hydration must not compete with Home's startup reads.
+                if (!libraryRefreshStarted) {
+                    libraryRefreshStarted = true
+                    refreshLibrary()
                 }
-            }.onFailure { error ->
-                homeError = error.message ?: "Could not reach the music catalog."
-                homeLoading = false
+            }
+
+            val discovery = discoveryTask.await()
+            val india = indiaTask.await()
+            if (india != null) indiaHits = india
+            val personal = if (local != null) {
+                runCatching { loadPersonalShelves(local.activity, plan, currentMarket) }
+                    .getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+
+            if (discovery.isNotEmpty()) shelves = discovery
+            if (personal.isNotEmpty()) personalShelves = personal
+            homeLoading = false
+            if (shelves.isEmpty() && personalShelves.isEmpty() && indiaHits == null) {
+                homeError = "The catalog did not return anything. Check your connection and try again."
+            } else {
+                homeError = null
+            }
+
+            if (discovery.isNotEmpty() || personal.isNotEmpty() || indiaHits != null) {
+                // Keep this small enough to decode during the first frame. The
+                // next network refresh restores the complete shelf set.
+                val payload = HomeShelfCache(
+                    market = currentMarket,
+                    discovery = shelves.take(3).map { shelf ->
+                        shelf.copy(items = shelf.items.take(10))
+                    },
+                    personal = personalShelves.take(2).map { shelf ->
+                        shelf.copy(items = shelf.items.take(10))
+                    },
+                    india = indiaHits?.copy(items = indiaHits?.items.orEmpty().take(10)),
+                    savedAt = System.currentTimeMillis(),
+                )
+                withContext(graph.io) {
+                    runCatching {
+                        graph.library.writeCache(HOME_CACHE_KEY, homeCacheJson.encodeToString(payload))
+                    }
+                }
             }
         }
     }
@@ -581,85 +772,55 @@ class AppViewModel(private val graph: AppGraph) {
 
     /**
      * Personal shelves are provider results for artists that actually appear in
-     * the user's history. Made for you is produced by [MadeForYouService], which
-     * caches one successful set for six hours and verifies every album's real
-     * track list. Top mixes keep their real provider tracks. No item is invented,
-     * and an empty provider response omits the shelf or type.
+     * the user's history. Top mixes keep their real provider tracks. No item is
+     * invented, and an empty provider response omits the shelf.
      */
     private suspend fun loadPersonalShelves(
         activity: UserActivitySnapshot,
         plan: HomepagePlan,
         market: String,
-        history: List<PlayedTrack>,
     ): List<Shelf> = coroutineScope {
-        val wantsMadeForYou = HomepageSectionKind.MADE_FOR_YOU in plan.sections
-        val wantsTopMixes = HomepageSectionKind.TOP_MIXES in plan.sections
-        if (!wantsMadeForYou && !wantsTopMixes) return@coroutineScope emptyList()
-
+        if (HomepageSectionKind.TOP_MIXES !in plan.sections) return@coroutineScope emptyList()
         val artists = activity.topArtists.take(3).map { it.artist }
         if (artists.isEmpty()) return@coroutineScope emptyList()
 
         data class ArtistPicks(val artist: String, val tracks: List<Track>)
 
-        // The service owns freshness, de-duplication and provider fallbacks, so
-        // every Home visit does not trigger a new recommendation request.
-        val madeForYouTask = if (wantsMadeForYou) {
-            async {
-                runCatching { graph.recommendations.recommendations(activity, history, market) }
-                    .getOrDefault(emptyList())
-            }
-        } else {
-            null
-        }
-
         val perArtist = artists.map { artist ->
             async {
-                val tracks = if (wantsTopMixes) {
-                    runCatching { graph.catalog.shelfTracks(artist, market, 12) }
-                        .getOrDefault(emptyList())
-                        .filter { it.artist.contains(artist, ignoreCase = true) }
-                        .distinctBy { it.id }
-                } else {
-                    emptyList()
-                }
+                val tracks = runCatching { graph.catalog.shelfTracks(artist, market, 12) }
+                    .getOrDefault(emptyList())
+                    .filter { it.artist.contains(artist, ignoreCase = true) }
+                    .distinctBy { it.id }
                 ArtistPicks(artist, tracks)
             }
         }.awaitAll()
 
-        val madeForYou = madeForYouTask?.await().orEmpty()
-
-        buildList {
-            if (wantsMadeForYou && madeForYou.isNotEmpty()) {
-                val hasAlbums = madeForYou.any { it.type == RecommendedContentType.ALBUM }
-                val hasCollections = madeForYou.any { it.type != RecommendedContentType.ALBUM }
-                add(
-                    Shelf(
-                        id = "made-for-you",
-                        title = "Made for you",
-                        subtitle = when {
-                            hasAlbums && hasCollections -> "Albums, playlists and mixes from artists you play"
-                            hasAlbums -> "Albums from artists you play"
-                            else -> "Playlists and mixes from artists you play"
-                        },
-                        items = madeForYou.map { it.toRecommendationItem() },
-                    ),
+        perArtist.mapNotNull { picks ->
+            if (picks.tracks.isEmpty()) {
+                null
+            } else {
+                Shelf(
+                    id = "artist:${picks.artist}",
+                    title = "Because you listen to ${picks.artist}",
+                    subtitle = "More from an artist in your history",
+                    items = picks.tracks.take(14).map { it.toMediaItem() },
                 )
             }
-            if (wantsTopMixes) {
-                perArtist.forEach { picks ->
-                    if (picks.tracks.isNotEmpty()) {
-                        add(
-                            Shelf(
-                                id = "artist:${picks.artist}",
-                                title = "Because you listen to ${picks.artist}",
-                                subtitle = "More from an artist in your history",
-                                items = picks.tracks.take(14).map { it.toMediaItem() },
-                            ),
-                        )
-                    }
-                }
-            }
         }
+    }
+
+    /** The real YouTube Music editorial shelf, located by its provider header. */
+    private suspend fun loadIndiaHits(market: String): Shelf? {
+        val hits = runCatching { graph.catalog.officialIndiaHits(market) }
+            .getOrDefault(emptyList())
+        if (hits.isEmpty()) return null
+        return Shelf(
+            id = "india-biggest-hits",
+            title = "India's biggest hits",
+            subtitle = "Music that's hot and happening",
+            items = hits.take(14).map { it.toMediaItem() },
+        )
     }
 
     /** Real first-play action: a discovery album, then real history, then a prompt. */
@@ -675,6 +836,54 @@ class AppViewModel(private val graph: AppGraph) {
             return
         }
         showToast("Search for a song to start")
+    }
+
+    fun removeRecentSong(trackId: String) {
+        scope.launch {
+            withContext(graph.io) { runCatching { graph.library.removeTrackHistory(trackId) } }
+            refreshRecentEntries()
+        }
+    }
+
+    fun removeRecentAlbum(albumId: String) {
+        scope.launch {
+            withContext(graph.io) { runCatching { graph.library.removeAlbumHistory(albumId) } }
+            refreshRecentEntries()
+        }
+    }
+
+    fun removeRecentPlaylist(playlistId: String) {
+        scope.launch {
+            withContext(graph.io) { runCatching { graph.library.clearPlaylistPlay(playlistId) } }
+            refreshRecentEntries()
+        }
+    }
+
+    private suspend fun refreshRecentEntries() {
+        val local = withContext(graph.io) {
+            runCatching {
+                HomeLocalData(
+                    activity = graph.library.activity(),
+                    recent = graph.library.recentlyPlayed(12),
+                    history = graph.library.recentHistory(24),
+                    followed = graph.library.followedArtists(),
+                    playlists = graph.library.playlists(),
+                    recentPlaylists = graph.library.recentlyPlayedPlaylists(8),
+                )
+            }.getOrNull()
+        } ?: return
+        activity = local.activity
+        recentTracks = local.recent
+        recentHistory = local.history
+        followedArtistCards = local.followed
+        playlists = local.playlists
+        recentlyPlayedPlaylists = local.recentPlaylists
+        val plan = HomepageSectionManager.plan(
+            local.activity,
+            local.recent.isNotEmpty() || local.recentPlaylists.isNotEmpty(),
+        )
+        maturity = plan.maturity
+        homePlan = plan
     }
 
     fun refreshHome() {
@@ -825,6 +1034,7 @@ class AppViewModel(private val graph: AppGraph) {
         }
         if (!resolved.isNullOrBlank() && playerState.value.current?.id == track.id) {
             currentArtworkUrl = resolved
+            currentArtworkTrackId = track.id
             // Theme now follows the provider cover, not the old placeholder.
             loadAccentForUrl(resolved)
         }
@@ -874,6 +1084,7 @@ class AppViewModel(private val graph: AppGraph) {
     private suspend fun performSearch(query: String) {
         navigate(Route.Search)
         searchLoading = true
+        searchMoreLoading = false
         searchError = null
         val currentMarket = graph.settings.settings.value.market
         try {
@@ -897,9 +1108,90 @@ class AppViewModel(private val graph: AppGraph) {
     }
 
     fun selectSearchTab(index: Int) { searchTab = index }
+
+    /** Appends the next provider page for the tab currently on screen. */
+    fun loadMoreSearch() {
+        if (searchMoreLoading) return
+        val results = searchResults ?: return
+        val kind = currentSearchKind ?: return
+        val token = results.continuations.tokenFor(kind) ?: return
+        val query = searchQuery
+        val market = graph.settings.settings.value.market
+        searchMoreLoading = true
+        scope.launch {
+            try {
+                val page = withContext(graph.io) {
+                    graph.catalog.searchPage(query, market, kind, token, 24)
+                }
+                val current = searchResults
+                if (current == null || searchQuery != query) return@launch
+                searchResults = current.copy(
+                    tracks = if (page.tracks.isEmpty()) current.tracks
+                    else (current.tracks + page.tracks).distinctBy { it.id },
+                    albums = if (page.albums.isEmpty()) current.albums
+                    else (current.albums + page.albums).distinctBy { it.id },
+                    artists = if (page.artists.isEmpty()) current.artists
+                    else (current.artists + page.artists).distinctBy { it.id },
+                    playlists = if (page.playlists.isEmpty()) current.playlists
+                    else (current.playlists + page.playlists).distinctBy { it.id },
+                    continuations = current.continuations.withToken(
+                        kind,
+                        if (page.isEmpty) null else page.next,
+                    ),
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                // Stop the footer from retrying the same failed token on every frame.
+                searchResults = searchResults?.copy(
+                    continuations = searchResults?.continuations?.withToken(kind, null)
+                        ?: results.continuations.withToken(kind, null),
+                )
+                showToast("Could not load more results")
+            } finally {
+                searchMoreLoading = false
+            }
+        }
+    }
     fun selectLibraryTab(index: Int) { libraryTab = index }
 
     // ------------------------------------------------------------------ library
+
+    /**
+     * Repairs library rows that were saved without a duration. Playlist groups
+     * cost one provider request; the rest are looked up individually with
+     * bounded concurrency, so startup is never blocked by this work.
+     */
+    private suspend fun backfillMissingDurations() {
+        val missing = withContext(graph.io) {
+            runCatching { graph.library.tracksMissingDuration(80) }.getOrDefault(emptyList())
+        }
+        if (missing.isEmpty()) return
+        val resolved = runCatching { graph.youtube.durationsFor(missing) }.getOrDefault(emptyMap())
+        val updated = missing.mapNotNull { track ->
+            resolved[track.id]?.takeIf { it > 0 }?.let { track.copy(durationMs = it) }
+        }
+        if (updated.isEmpty()) return
+        withContext(graph.io) { runCatching { graph.library.upsertTracks(updated) } }
+
+        val byId = updated.associateBy { it.id }
+        likedTracks = likedTracks.map { byId[it.id] ?: it }
+        recentTracks = recentTracks.map { byId[it.id] ?: it }
+        recentHistory = recentHistory.map { played ->
+            byId[played.track.id]?.let { played.copy(track = it) } ?: played
+        }
+        albumDetail = albumDetail?.let { detail ->
+            detail.copy(tracks = detail.tracks.map { byId[it.id] ?: it })
+        }
+        playlistDetail = playlistDetail?.let { detail ->
+            detail.copy(
+                tracks = detail.tracks.map { byId[it.id] ?: it },
+                entries = detail.entries.map { entry ->
+                    byId[entry.track.id]?.let { entry.copy(track = it) } ?: entry
+                },
+            )
+        }
+    }
 
     fun refreshLibrary() {
         scope.launch {
@@ -908,16 +1200,25 @@ class AppViewModel(private val graph: AppGraph) {
                     val likes = graph.library.likedTracks()
                     val ids = graph.library.likedIds()
                     val lists = graph.library.playlists()
-                    val albums = graph.library.likedAlbums()
+                    // Older Android builds saved a searched playlist through the
+                    // album heart. Those rows render as albums and duplicate the
+                    // playlist, so drop them while loading the library.
+                    val albums = graph.library.likedAlbums().filterNot { album ->
+                        val stalePlaylistCopy = album.id.startsWith("ytm:playlist:")
+                        if (stalePlaylistCopy) runCatching { graph.library.toggleLikedAlbum(album) }
+                        stalePlaylistCopy
+                    }
                     val artists = graph.library.followedArtists()
-                    Quad(likes, ids, lists, albums to artists)
+                    val covers = loadPlaylistCovers(lists)
+                    LibrarySnapshot(likes, ids, lists, albums, artists, covers)
                 }
-            }.onSuccess { (likes, ids, lists, pair) ->
-                likedTracks = likes
-                likedIds = ids
-                playlists = lists
-                likedAlbums = pair.first
-                followedArtists = pair.second
+            }.onSuccess { snapshot ->
+                likedTracks = snapshot.likedTracks
+                likedIds = snapshot.likedIds
+                playlists = snapshot.playlists
+                likedAlbums = snapshot.likedAlbums
+                followedArtists = snapshot.followedArtists
+                playlistCollageArtworks = snapshot.playlistCovers
             }
         }
     }
@@ -954,6 +1255,50 @@ class AppViewModel(private val graph: AppGraph) {
 
     fun isArtistFollowed(artistId: String): Boolean = followedArtists.any { it.id == artistId }
     fun isAlbumLiked(albumId: String): Boolean = likedAlbums.any { it.id == albumId }
+
+    /** True when a catalog playlist was already copied into the library by name. */
+    fun isPlaylistSaved(name: String): Boolean =
+        playlists.any { it.name.equals(name.trim(), ignoreCase = true) }
+
+    /**
+     * Saves a catalog playlist into the library as a real playlist with its songs,
+     * instead of a liked album. Tapping again removes the saved playlist.
+     */
+    fun toggleSavedPlaylist(detail: AlbumDetail) {
+        val title = detail.album.title.trim()
+        if (title.isEmpty()) return
+        val existing = playlists.firstOrNull { it.name.equals(title, ignoreCase = true) }
+        if (existing != null) {
+            scope.launch {
+                withContext(graph.io) { runCatching { graph.library.deletePlaylist(existing.id) } }
+                playlists = playlists.filterNot { it.id == existing.id }
+                showToast("Removed \"${existing.name}\" from your library")
+            }
+            return
+        }
+        if (importingPlaylist) return
+        if (detail.tracks.isEmpty()) {
+            showToast("This playlist has no songs to save")
+            return
+        }
+        importingPlaylist = true
+        scope.launch {
+            try {
+                val playlist = withContext(graph.io) { graph.library.createPlaylist(title) }
+                detail.tracks.forEach { track ->
+                    withContext(graph.io) { runCatching { graph.library.addToPlaylist(playlist.id, track) } }
+                }
+                playlists = withContext(graph.io) {
+                    runCatching { graph.library.playlists() }.getOrDefault(playlists + playlist)
+                }
+                showToast("Saved \"${playlist.name}\" to your library")
+            } catch (error: Exception) {
+                showToast("Could not save the playlist: ${error.message ?: "unknown error"}")
+            } finally {
+                importingPlaylist = false
+            }
+        }
+    }
 
     fun createPlaylist(name: String) {
         scope.launch {
@@ -1221,6 +1566,21 @@ class AppViewModel(private val graph: AppGraph) {
         }
     }
 
+    fun setPlaylistCover(playlistId: String, coverUrl: String?) {
+        scope.launch {
+            withContext(graph.io) { runCatching { graph.library.setPlaylistCover(playlistId, coverUrl) } }
+            playlists = withContext(graph.io) {
+                runCatching { graph.library.playlists() }.getOrDefault(playlists)
+            }
+            playlistDetail = playlistDetail?.let { detail ->
+                if (detail.playlist.id != playlistId) return@let detail
+                val updated = playlists.firstOrNull { it.id == playlistId }
+                if (updated != null) detail.copy(playlist = updated) else detail
+            }
+            showToast(if (coverUrl == null) "Playlist cover reset" else "Playlist cover updated")
+        }
+    }
+
     fun addToPlaylist(playlistId: String, track: Track) {
         scope.launch {
             val added = withContext(graph.io) { runCatching { graph.library.addToPlaylist(playlistId, track) }.getOrDefault(false) }
@@ -1242,7 +1602,40 @@ class AppViewModel(private val graph: AppGraph) {
         }
     }
 
+    /** Moves one playlist row while the Android edit mode is active. */
+    fun movePlaylistEntry(playlistId: String, fromIndex: Int, toIndex: Int) {
+        if (fromIndex == toIndex || fromIndex < 0 || toIndex < 0) return
+        scope.launch {
+            withContext(graph.io) {
+                runCatching { graph.library.movePlaylistTrack(playlistId, fromIndex, toIndex) }
+            }
+            loadPlaylist(playlistId, showLoading = false)
+        }
+    }
+
     // ------------------------------------------------------------------- detail
+
+    /** Cached release cover for an album card, or null while it is unresolved. */
+    fun albumArtwork(albumId: String): String? =
+        albumArtworkCache[albumId]?.takeIf { it.isNotBlank() }
+
+    /** Resolves a recent album's real cover once, falling back to its track art. */
+    fun ensureAlbumArtwork(albumId: String) {
+        if (albumId.isBlank() || albumId in albumArtworkCache || albumId in albumArtworkInFlight) return
+        albumArtworkInFlight += albumId
+        val currentMarket = graph.settings.settings.value.market
+        scope.launch {
+            val artwork = runCatching {
+                withContext(graph.io) {
+                    val detail = graph.catalog.album(albumId, currentMarket)
+                    detail.album.artworkUrl?.takeIf { it.isNotBlank() }
+                        ?: detail.tracks.firstNotNullOfOrNull { it.artworkUrl?.takeIf { it.isNotBlank() } }
+                }
+            }.getOrNull()
+            albumArtworkCache[albumId] = artwork.orEmpty()
+            albumArtworkInFlight -= albumId
+        }
+    }
 
     private fun loadAlbum(albumId: String) {
         albumDetail = null
@@ -1305,7 +1698,7 @@ class AppViewModel(private val graph: AppGraph) {
     fun play(
         track: Track,
         context: List<Track> = listOf(track),
-        contextName: String = "Revibe",
+        contextName: String = "ReVibe",
         playlistId: String? = null,
         albumId: String? = null,
     ) {
@@ -1315,6 +1708,20 @@ class AppViewModel(private val graph: AppGraph) {
         playingPlaylistId = playlistId
         playingAlbumId = albumId
         graph.player.playQueue(list, index, contextName)
+    }
+
+    /**
+     * Starts a recent song with the current Search results as its Up next queue,
+     * matching the source label and context used by a Search result row.
+     */
+    fun playRecentFromSearch(track: Track) {
+        val top = searchResults?.tracks.orEmpty().take(4)
+        val context = if (top.any { it.id == track.id }) {
+            top
+        } else {
+            listOf(track) + top
+        }
+        play(track, context, "Search")
     }
 
     fun playAlbum(detail: AlbumDetail, shuffled: Boolean = false) {
@@ -1390,8 +1797,10 @@ class AppViewModel(private val graph: AppGraph) {
         }
     }
 
-    fun playArtistTop(tracks: List<Track>, artistName: String) {
+    fun playArtistTop(tracks: List<Track>, artistName: String, shuffled: Boolean = false) {
         if (tracks.isEmpty()) return
+        if (shuffled && !playerState.value.shuffle) graph.player.toggleShuffle()
+        if (!shuffled && playerState.value.shuffle) graph.player.toggleShuffle()
         playingPlaylistId = null
         playingAlbumId = null
         graph.player.playQueue(tracks, 0, artistName)
@@ -1743,6 +2152,9 @@ class AppViewModel(private val graph: AppGraph) {
         }
     }
 
+    /** Closes the playlist song picker without changing the desktop right-rail preference. */
+    fun closeAddToPlaylist() = clearAddToPlaylist()
+
     private fun clearAddToPlaylist() {
         addToPlaylistJob?.cancel()
         addToPlaylistPlaylistId = null
@@ -1810,6 +2222,12 @@ class AppViewModel(private val graph: AppGraph) {
     fun clearAccountMessages() {
         authError = null
         accountNotice = null
+    }
+
+    /** Surfaces a deep-link failure (expired or malformed recovery link). */
+    fun showAccountError(message: String) {
+        authError = message
+        showToast(message)
     }
 
     fun signIn(email: String, password: String) {
@@ -1910,10 +2328,77 @@ class AppViewModel(private val graph: AppGraph) {
             authError = null
             accountNotice = null
             runCatching { graph.auth.requestPasswordReset(email) }
-                .onSuccess { accountNotice = "Password reset email sent. Follow the link in your inbox." }
+                .onSuccess {
+                    accountNotice = "Password reset email sent. Open the link on this device to choose a new password."
+                    if (graph.auth.supportsInAppRecovery) waitForRecoveryLink()
+                }
                 .onFailure { authError = accountError(it) }
             authBusy = false
         }
+    }
+
+    /** Desktop finishes the recovery on its loopback listener while the app is open. */
+    private fun waitForRecoveryLink() {
+        passwordRecoveryJob?.cancel()
+        passwordRecoveryJob = scope.launch {
+            runCatching { graph.auth.awaitRecoveryCode() }
+                .onSuccess { arrived ->
+                    if (arrived) {
+                        passwordResetReady = true
+                        accountNotice = "Choose a new password for your account."
+                    }
+                }
+                .onFailure { authError = accountError(it) }
+        }
+    }
+
+    /** Android: called by MainActivity when `revibe://auth-callback?flow=recovery` arrives. */
+    fun completePasswordReset(code: String) {
+        if (code.isBlank() || passwordResetBusy) return
+        scope.launch {
+            passwordResetBusy = true
+            authError = null
+            runCatching { graph.auth.completePasswordReset(code) }
+                .onSuccess {
+                    passwordResetReady = true
+                    accountNotice = "Choose a new password for your account."
+                    refreshLibrary()
+                    loadHome()
+                }
+                .onFailure {
+                    authError = accountError(it)
+                    // The reset dialog may never open for a bad link, so surface it.
+                    showToast(authError.orEmpty())
+                }
+            passwordResetBusy = false
+        }
+    }
+
+    fun setNewPassword(password: String, confirmation: String) {
+        if (passwordResetBusy) return
+        val validation = AuthValidation.validateSignUp("user@revibe.app", password, confirmation)
+        (validation.password ?: validation.confirmation)?.let {
+            authError = it
+            return
+        }
+        scope.launch {
+            passwordResetBusy = true
+            authError = null
+            runCatching { graph.auth.setNewPassword(password) }
+                .onSuccess {
+                    passwordResetReady = false
+                    accountNotice = "Password updated. You are signed in on this device."
+                }
+                .onFailure { authError = accountError(it) }
+            passwordResetBusy = false
+        }
+    }
+
+    fun cancelPasswordReset() {
+        passwordRecoveryJob?.cancel()
+        passwordResetReady = false
+        authError = null
+        scope.launch { runCatching { graph.auth.cancelPasswordReset() } }
     }
 
     fun updateProfile(displayName: String, avatarUrl: String) {
@@ -2007,19 +2492,26 @@ class AppViewModel(private val graph: AppGraph) {
         scope.cancel()
     }
 
-    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+    private suspend fun loadPlaylistCovers(playlists: List<Playlist>): Map<String, List<String>> = coroutineScope {
+        playlists.map { playlist ->
+            async {
+                playlist.id to graph.library.playlistTrackEntries(playlist.id)
+                    .mapNotNull { it.track.artworkUrl ?: it.track.localPath }
+                    .distinct()
+                    .take(4)
+            }
+        }.awaitAll().toMap()
+    }
 
-    private data class HomeData(
-        val activity: UserActivitySnapshot,
-        val plan: HomepagePlan,
-        val recent: List<Track>,
-        val history: List<PlayedTrack>,
-        val followed: List<Artist>,
+    private data class LibrarySnapshot(
+        val likedTracks: List<Track>,
+        val likedIds: Set<String>,
         val playlists: List<Playlist>,
-        val recentPlaylists: List<PlayedPlaylist>,
-        val discovery: List<Shelf>,
-        val personal: List<Shelf>,
+        val likedAlbums: List<Album>,
+        val followedArtists: List<Artist>,
+        val playlistCovers: Map<String, List<String>>,
     )
+
 }
 
 fun Album.toMediaItem() = MediaItem(
@@ -2028,15 +2520,6 @@ fun Album.toMediaItem() = MediaItem(
     subtitle = artist,
     imageUrl = artworkUrl,
     album = this,
-)
-
-/** Keeps the existing card design while labelling the provider's real content type. */
-private fun RecommendedAlbum.toRecommendationItem() = MediaItem(
-    id = album.id,
-    title = album.title,
-    subtitle = "${type.label} · ${album.artist}",
-    imageUrl = album.artworkUrl,
-    album = album,
 )
 
 fun Track.toMediaItem() = MediaItem(

@@ -25,3 +25,4 @@ rootProject.name = "Revibe"
 
 include(":shared")
 include(":desktopApp")
+include(":androidApp")

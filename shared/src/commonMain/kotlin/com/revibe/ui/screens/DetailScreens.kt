@@ -2,7 +2,6 @@ package com.revibe.ui.screens
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,12 +10,13 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,9 +36,12 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -71,7 +74,6 @@ import androidx.compose.ui.unit.sp
 import com.revibe.model.AlbumDetail
 import com.revibe.model.ArtistDetail
 import com.revibe.model.PlaylistTrackEntry
-import com.revibe.model.Track
 import com.revibe.model.formatDuration
 import com.revibe.platform.formatAddedDate
 import com.revibe.playback.PlayerState
@@ -82,7 +84,6 @@ import com.revibe.ui.components.ButtonKind
 import com.revibe.ui.components.CaptionLabel
 import com.revibe.ui.components.EmptyState
 import com.revibe.ui.components.HDivider
-import com.revibe.ui.components.HoverSurface
 import com.revibe.ui.components.IconAction
 import com.revibe.ui.components.MediaCard
 import com.revibe.ui.components.Modal
@@ -92,7 +93,6 @@ import com.revibe.ui.components.SectionHeader
 import com.revibe.ui.components.SkeletonBlock
 import com.revibe.ui.components.TrackMenu
 import com.revibe.ui.components.TrackRow
-import com.revibe.ui.components.TrackTableHeader
 import com.revibe.ui.components.gradientFor
 import com.revibe.ui.toMediaItem
 import com.revibe.ui.theme.RevibeColors
@@ -119,116 +119,478 @@ fun AlbumScreen(vm: AppViewModel) {
 
 @Composable
 private fun AlbumBody(vm: AppViewModel, detail: AlbumDetail, state: PlayerState) {
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 6.dp, bottom = 40.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+    var query by remember(detail.album.id) { mutableStateOf("") }
+    var searchOpen by remember(detail.album.id) { mutableStateOf(false) }
+    var sort by remember(detail.album.id) { mutableStateOf(AlbumSort.ALBUM) }
+    var sortOpen by remember { mutableStateOf(false) }
+
+    val entries = remember(detail) {
+        detail.tracks.mapIndexed { index, track ->
+            PlaylistTrackEntry(
+                track = track,
+                addedAt = 0L,
+                entryId = "${track.id}:$index",
+                position = index + 1,
+            )
+        }
+    }
+    val visible = remember(entries, query, sort) {
+        val filtered = if (query.isBlank()) {
+            entries
+        } else {
+            entries.filter {
+                it.track.title.contains(query, ignoreCase = true) ||
+                    it.track.artist.contains(query, ignoreCase = true) ||
+                    it.track.album.contains(query, ignoreCase = true)
+            }
+        }
+        when (sort) {
+            AlbumSort.ALBUM -> filtered
+            AlbumSort.TITLE -> filtered.sortedBy { it.track.title.lowercase() }
+            AlbumSort.ARTIST -> filtered.sortedBy { it.track.artist.lowercase() }
+        }
+    }
+    val isCurrentAlbum = vm.playingAlbumId == detail.album.id && state.current != null
+    val liked = if (detail.album.isPlaylist) {
+        vm.isPlaylistSaved(detail.album.title)
+    } else {
+        vm.isAlbumLiked(detail.album.id)
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 36.dp),
+        ) {
+            item("album-header") {
+                AlbumHeader(
+                    detail = detail,
+                    liked = liked,
+                    playing = isCurrentAlbum && state.isPlaying,
+                    searchOpen = searchOpen,
+                    onToggleSearch = {
+                        searchOpen = !searchOpen
+                        if (!searchOpen) query = ""
+                    },
+                    sort = sort,
+                    sortOpen = sortOpen,
+                    onSortOpen = { sortOpen = true },
+                    onSortDismiss = { sortOpen = false },
+                    onSortSelect = { sort = it; sortOpen = false },
+                    onPlay = { if (isCurrentAlbum) vm.togglePlayPause() else vm.playAlbum(detail) },
+                    onShuffle = { vm.playAlbum(detail, shuffled = true) },
+                    onToggleLike = {
+                        if (detail.album.isPlaylist) vm.toggleSavedPlaylist(detail) else vm.toggleLikedAlbum(detail.album)
+                    },
+                    onImport = { vm.importYouTubePlaylist(detail) },
+                    onOpenArtist = { detail.album.artistId?.let(vm::openArtist) },
+                    importing = vm.importingPlaylist,
+                )
+            }
+            if (searchOpen) {
+                item("album-search") {
+                    PlaylistSearchField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                        placeholder = "Search in album",
+                    )
+                }
+            }
+            if (detail.tracks.any { it.isArchived }) {
+                item("album-archived") {
+                    Text(
+                        "Some tracks were saved by an older ReVibe build from a retired catalog. They stay in your library but can't be played; search the catalog to add them again.",
+                        style = RevibeType.caption,
+                        color = RevibeColors.TextTertiary,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            item("album-table-header") {
+                PlaylistTableHeader(showAlbum = false, showDate = false)
+            }
+            if (detail.tracks.isEmpty()) {
+                item("album-empty") {
+                    EmptyState(
+                        title = "This album is empty",
+                        message = "No tracks are available for this release.",
+                        action = "Go back",
+                        onAction = vm::goBack,
+                    )
+                }
+            } else if (visible.isEmpty()) {
+                item("album-no-matches") {
+                    Text(
+                        "No songs match \"$query\" in this album.",
+                        style = RevibeType.body,
+                        color = RevibeColors.TextSecondary,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 24.dp),
+                    )
+                }
+            } else {
+                itemsIndexed(visible, key = { _, entry -> entry.entryId }) { index, entry ->
+                    PlaylistTrackRow(
+                        entry = entry,
+                        index = index + 1,
+                        showAlbum = false,
+                        showDate = false,
+                        showGoToAlbum = false,
+                        isCurrent = state.current?.id == entry.track.id,
+                        isPlaying = state.isPlaying,
+                        liked = vm.isLiked(entry.track.id),
+                        onPlay = {
+                            vm.play(
+                                entry.track,
+                                detail.tracks,
+                                detail.album.title,
+                                albumId = detail.album.id,
+                            )
+                        },
+                        onToggleLike = { vm.toggleLike(entry.track) },
+                        onAddToPlaylist = { vm.addToPlaylistTrack = entry.track },
+                        onAddToQueue = { vm.addToQueue(entry.track) },
+                        onPlayNext = { vm.playNext(entry.track) },
+                        onOpenArtist = { vm.openArtist(entry.track.artistId) },
+                        onOpenAlbum = { vm.navigateToAlbumId(entry.track.albumId) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private enum class AlbumSort(val label: String) {
+    ALBUM("Album order"),
+    TITLE("Title"),
+    ARTIST("Artist"),
+}
+
+@Composable
+private fun CollectionHeader(
+    kind: String,
+    title: String,
+    creator: String,
+    creatorInitial: String,
+    meta: String,
+    coverUrl: String?,
+    coverSeed: String,
+    playing: Boolean,
+    onPlay: () -> Unit,
+    onShuffle: () -> Unit,
+    onCreatorClick: (() -> Unit)? = null,
+    fallbackTint: Color? = null,
+    coverBrush: Brush? = null,
+    coverPlaceholder: @Composable BoxScope.() -> Unit = {
+        Icon(
+            Icons.Rounded.MusicNote,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.55f),
+            modifier = Modifier.size(64.dp),
+        )
+    },
+    actions: @Composable RowScope.() -> Unit = {},
+    controls: @Composable RowScope.() -> Unit = {},
+    pills: @Composable RowScope.() -> Unit = {},
+) {
+    var tint by remember(coverSeed) { mutableStateOf(fallbackTint ?: Color(0xFF4B4B4B)) }
+    val titleSize = when {
+        title.length <= 10 -> 72.sp
+        title.length <= 16 -> 58.sp
+        title.length <= 24 -> 44.sp
+        else -> 36.sp
+    }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        tint.copy(alpha = 0.94f),
+                        tint.copy(alpha = 0.58f),
+                        RevibeColors.Surface,
+                    ),
+                ),
+            )
+            .padding(top = 18.dp),
     ) {
-        item {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(LocalAccent.current.copy(alpha = 0.12f), Color.Transparent),
-                        ),
-                    )
-                    .padding(bottom = 18.dp),
-            ) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Artwork(
-                        url = detail.album.artworkUrl,
-                        modifier = Modifier.size(196.dp),
-                        cornerRadius = 8.dp,
-                    )
-                    Spacer(Modifier.width(24.dp))
-                    Column(Modifier.weight(1f)) {
-                        CaptionLabel(if (detail.album.isPlaylist) "Playlist" else "Album")
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            detail.album.title,
-                            style = RevibeType.hero.copy(fontSize = 38.sp, lineHeight = 42.sp),
-                            color = RevibeColors.TextPrimary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+            val compact = maxWidth < 620.dp
+            val coverSize = if (compact) 160.dp else 216.dp
+            val effectiveTitleSize = if (compact) {
+                when {
+                    title.length <= 10 -> 48.sp
+                    title.length <= 16 -> 30.sp
+                    else -> 26.sp
+                }
+            } else {
+                titleSize
+            }
+            Row {
+                Box(
+                    Modifier
+                        .size(coverSize)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(coverBrush ?: gradientFor(coverSeed))
+                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (coverUrl != null) {
+                        Artwork(
+                            url = coverUrl,
+                            modifier = Modifier.fillMaxSize(),
+                            cornerRadius = 8.dp,
+                            onArtworkLoaded = { tint = it.dominantColor },
                         )
-                        Spacer(Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    } else {
+                        coverPlaceholder()
+                    }
+                }
+                Spacer(Modifier.width(if (compact) 20.dp else 24.dp))
+                Column(
+                    Modifier.height(coverSize).weight(1f),
+                    verticalArrangement = Arrangement.Bottom,
+                ) {
+                    Text(
+                        kind,
+                        style = RevibeType.caption.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                        color = RevibeColors.TextPrimary.copy(alpha = 0.9f),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        title,
+                        style = RevibeType.hero.copy(
+                            fontSize = effectiveTitleSize,
+                            lineHeight = (effectiveTitleSize.value * 1.06f).sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = (if (compact) -1.2 else -2.4).sp,
+                        ),
+                        color = RevibeColors.TextPrimary,
+                        maxLines = if (compact) 1 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(if (compact) 8.dp else 14.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(24.dp).clip(CircleShape).background(RevibeColors.Accent),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Text(
-                                detail.album.artist,
-                                style = RevibeType.bodyStrong,
-                                color = RevibeColors.TextPrimary,
-                                modifier = Modifier
-                                    .clickable { vm.openArtist(detail.album.artistId) }
-                                    .pointerHoverIcon(PointerIcon.Hand),
-                            )
-                            Text("•", style = RevibeType.caption, color = RevibeColors.TextTertiary)
-                            Text(detail.album.year?.toString() ?: "—", style = RevibeType.caption, color = RevibeColors.TextSecondary)
-                            Text("•", style = RevibeType.caption, color = RevibeColors.TextTertiary)
-                            Text("${detail.tracks.size} songs", style = RevibeType.caption, color = RevibeColors.TextSecondary)
-                            detail.album.genre?.let {
-                                Text("•", style = RevibeType.caption, color = RevibeColors.TextTertiary)
-                                Text(it, style = RevibeType.caption, color = RevibeColors.TextSecondary)
-                            }
-                        }
-                        Spacer(Modifier.height(18.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            RevibeButton("Play", { vm.playAlbum(detail) }, icon = Icons.Rounded.PlayArrow)
-                            RevibeButton(
-                                "Shuffle",
-                                { vm.playAlbum(detail, shuffled = true) },
-                                kind = ButtonKind.Outline,
-                                icon = Icons.Rounded.Shuffle,
-                            )
-                            if (detail.album.isPlaylist) {
-                                RevibeButton(
-                                    if (vm.importingPlaylist) "Importing…" else "Import to library",
-                                    { vm.importYouTubePlaylist(detail) },
-                                    kind = ButtonKind.Outline,
-                                )
-                            }
-                            IconAction(
-                                Icons.Rounded.Favorite,
-                                contentDescription = "Save album",
-                                onClick = { vm.toggleLikedAlbum(detail.album) },
-                                size = 38.dp,
-                                iconSize = 20.dp,
-                                tint = if (vm.isAlbumLiked(detail.album.id)) RevibeColors.Accent else RevibeColors.TextSecondary,
+                                creatorInitial,
+                                style = RevibeType.caption.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                                color = RevibeColors.OnAccent,
                             )
                         }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            creator,
+                            style = RevibeType.caption.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                            color = RevibeColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .then(
+                                    if (onCreatorClick != null) {
+                                        Modifier
+                                            .clickable(onClick = onCreatorClick)
+                                            .pointerHoverIcon(PointerIcon.Hand)
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        )
+                        if (!compact) {
+                            Text(
+                                "  ·  $meta",
+                                style = RevibeType.caption.copy(fontSize = 14.sp),
+                                color = RevibeColors.TextPrimary.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (compact) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            meta,
+                            style = RevibeType.caption.copy(fontSize = 13.sp),
+                            color = RevibeColors.TextPrimary.copy(alpha = 0.72f),
+                        )
                     }
                 }
             }
         }
-        item {
-            if (detail.tracks.any { it.isArchived }) {
-                Text(
-                    "Some tracks were saved by an older Revibe build from a retired catalog. They stay in your library but can't be played; search the catalog to add them again.",
-                    style = RevibeType.caption,
-                    color = RevibeColors.TextTertiary,
-                    modifier = Modifier.padding(bottom = 10.dp),
+
+        Spacer(Modifier.height(22.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(RevibeColors.Accent)
+                    .clickable(onClick = onPlay)
+                    .pointerHoverIcon(PointerIcon.Hand),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (playing) "Pause" else "Play",
+                    tint = RevibeColors.OnAccent,
+                    modifier = Modifier.size(26.dp),
                 )
             }
-            TrackTableHeader(showAlbum = false)
+            Spacer(Modifier.width(14.dp))
+            PlaylistActionIcon(Icons.Rounded.Shuffle, "Shuffle", onShuffle)
+            actions()
+            Spacer(Modifier.weight(1f))
+            controls()
         }
-        itemsIndexed(detail.tracks, key = { _, track -> track.id }) { index, track ->
-            TrackRow(
-                track = track,
-                index = index + 1,
-                isCurrent = state.current?.id == track.id,
-                isPlaying = state.isPlaying,
-                liked = vm.isLiked(track.id),
-                onPlay = { vm.play(track, detail.tracks, detail.album.title, albumId = detail.album.id) },
-                onToggleLike = { vm.toggleLike(track) },
-                onAddToPlaylist = { vm.addToPlaylistTrack = track },
-                onAddToQueue = { vm.addToQueue(track) },
-                onPlayNext = { vm.playNext(track) },
-                onOpenArtist = { vm.openArtist(track.artistId) },
-                onOpenAlbum = { vm.navigateToAlbumId(track.albumId) },
-                showAlbum = false,
-            )
-        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            content = pills,
+        )
+        Spacer(Modifier.height(12.dp))
     }
+}
+
+@Composable
+private fun AlbumHeader(
+    detail: AlbumDetail,
+    liked: Boolean,
+    playing: Boolean,
+    searchOpen: Boolean,
+    onToggleSearch: () -> Unit,
+    sort: AlbumSort,
+    sortOpen: Boolean,
+    onSortOpen: () -> Unit,
+    onSortDismiss: () -> Unit,
+    onSortSelect: (AlbumSort) -> Unit,
+    onPlay: () -> Unit,
+    onShuffle: () -> Unit,
+    onToggleLike: () -> Unit,
+    onImport: () -> Unit,
+    onOpenArtist: () -> Unit,
+    importing: Boolean,
+) {
+    var optionsOpen by remember { mutableStateOf(false) }
+    val tracks = detail.tracks
+    val artistId = detail.album.artistId
+    val saveLabel = if (detail.album.isPlaylist) "Save playlist" else "Save album"
+    val totalDuration = tracks.sumOf { it.durationMs }
+    val coverUrl = detail.album.artworkUrl ?: tracks.firstNotNullOfOrNull { it.artworkUrl ?: it.localPath }
+    val meta = buildString {
+        detail.album.year?.let { append(it).append(" · ") }
+        append(tracks.size).append(if (tracks.size == 1) " song" else " songs")
+        if (totalDuration > 0) append(" · ").append(formatCollectionDuration(totalDuration))
+    }
+
+    CollectionHeader(
+        kind = if (detail.album.isPlaylist) "Playlist" else "Album",
+        title = detail.album.title,
+        creator = detail.album.artist,
+        creatorInitial = detail.album.artist.take(1).uppercase(),
+        meta = meta,
+        coverUrl = coverUrl,
+        coverSeed = detail.album.id,
+        playing = playing,
+        onPlay = onPlay,
+        onShuffle = onShuffle,
+        onCreatorClick = onOpenArtist,
+        actions = {
+            PlaylistActionIcon(
+                if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                if (liked) "Remove from library" else saveLabel,
+                onToggleLike,
+            )
+            Box {
+                PlaylistActionIcon(Icons.Rounded.MoreHoriz, "More album options") { optionsOpen = true }
+                DropdownMenu(
+                    expanded = optionsOpen,
+                    onDismissRequest = { optionsOpen = false },
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(RevibeColors.SurfaceRaised),
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(if (liked) "Remove from library" else saveLabel, style = RevibeType.label, color = RevibeColors.TextPrimary) },
+                        onClick = { optionsOpen = false; onToggleLike() },
+                    )
+                    if (artistId != null) {
+                        DropdownMenuItem(
+                            text = { Text("Go to artist", style = RevibeType.label, color = RevibeColors.TextPrimary) },
+                            onClick = { optionsOpen = false; onOpenArtist() },
+                        )
+                    }
+                }
+            }
+        },
+        controls = {
+            IconAction(
+                Icons.Rounded.Search,
+                contentDescription = "Search in album",
+                onClick = onToggleSearch,
+                size = 34.dp,
+                iconSize = 20.dp,
+                tint = if (searchOpen) RevibeColors.TextPrimary else RevibeColors.TextSecondary,
+            )
+            Box {
+                Row(
+                    Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onSortOpen)
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        sort.label,
+                        style = RevibeType.caption.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                        color = RevibeColors.TextPrimary,
+                    )
+                    Icon(Icons.Rounded.Sort, contentDescription = null, tint = RevibeColors.TextPrimary, modifier = Modifier.size(16.dp))
+                }
+                DropdownMenu(
+                    expanded = sortOpen,
+                    onDismissRequest = onSortDismiss,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(RevibeColors.SurfaceRaised),
+                ) {
+                    AlbumSort.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    option.label,
+                                    style = RevibeType.label,
+                                    color = if (option == sort) RevibeColors.Accent else RevibeColors.TextPrimary,
+                                )
+                            },
+                            onClick = { onSortSelect(option) },
+                        )
+                    }
+                }
+            }
+        },
+        pills = {
+            PlaylistPill(
+                if (liked) "Saved" else saveLabel,
+                if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                onToggleLike,
+            )
+            if (artistId != null) {
+                PlaylistPill("Go to artist", Icons.Rounded.Person, onOpenArtist)
+            }
+            if (detail.album.isPlaylist) {
+                PlaylistPill(
+                    if (importing) "Importing…" else "Import to library",
+                    Icons.Rounded.Add,
+                    onImport,
+                )
+            }
+        },
+    )
 }
 
 @Composable
@@ -481,6 +843,7 @@ private fun PlaylistBody(
             }
         }
     }
+    val isCurrentPlaylist = vm.playingPlaylistId == detail.playlist.id && state.current != null
     val visible = remember(entries, query, sort) {
         val filtered = if (query.isBlank()) {
             entries
@@ -523,12 +886,25 @@ private fun PlaylistBody(
                     onSortOpen = { sortOpen = true },
                     onSortDismiss = { sortOpen = false },
                     onSortSelect = { sort = it; sortOpen = false },
-                    onPlay = { vm.playPlaylist(detail) },
+                    playing = isCurrentPlaylist && state.isPlaying,
+                    onPlay = {
+                        if (isCurrentPlaylist) vm.togglePlayPause() else vm.playPlaylist(detail)
+                    },
                     onShuffle = { vm.playPlaylist(detail, shuffled = true) },
                     onAddSongs = { vm.openAddToPlaylist(detail.playlist.id) },
                     onRename = onRename,
                     onDelete = onDelete,
                 )
+            }
+
+            if (searchOpen) {
+                item("playlist-search") {
+                    PlaylistSearchField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                    )
+                }
             }
 
             if (entries.isEmpty()) {
@@ -598,6 +974,7 @@ private fun PlaylistHeader(
     onSortOpen: () -> Unit,
     onSortDismiss: () -> Unit,
     onSortSelect: (PlaylistSort) -> Unit,
+    playing: Boolean,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
     onAddSongs: () -> Unit,
@@ -605,152 +982,22 @@ private fun PlaylistHeader(
     onDelete: () -> Unit,
 ) {
     var optionsOpen by remember { mutableStateOf(false) }
-    var tint by remember(detail.playlist.id) { mutableStateOf(Color(0xFF4B4B4B)) }
     val tracks = entries.map { it.track }
     val coverUrl = tracks.firstNotNullOfOrNull { it.artworkUrl ?: it.localPath }
     val totalDuration = tracks.sumOf { it.durationMs }
-    val titleSize = when {
-        detail.playlist.name.length <= 10 -> 72.sp
-        detail.playlist.name.length <= 16 -> 58.sp
-        detail.playlist.name.length <= 24 -> 44.sp
-        else -> 36.sp
-    }
 
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        tint.copy(alpha = 0.94f),
-                        tint.copy(alpha = 0.58f),
-                        RevibeColors.Surface,
-                    ),
-                ),
-            )
-            .padding(top = 18.dp),
-    ) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-            val compact = maxWidth < 620.dp
-            val coverSize = if (compact) 160.dp else 216.dp
-            val compactTitleSize = when {
-                detail.playlist.name.length <= 10 -> 48.sp
-                detail.playlist.name.length <= 16 -> 30.sp
-                detail.playlist.name.length <= 24 -> 26.sp
-                else -> 26.sp
-            }
-            val effectiveTitleSize = if (compact) compactTitleSize else titleSize
-            Row {
-                Box(
-                    Modifier
-                        .size(coverSize)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(gradientFor(detail.playlist.id))
-                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(8.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (coverUrl != null) {
-                        Artwork(
-                            url = coverUrl,
-                            modifier = Modifier.fillMaxSize(),
-                            cornerRadius = 8.dp,
-                            onArtworkLoaded = { tint = it.dominantColor },
-                        )
-                    } else {
-                        Icon(
-                            Icons.Rounded.MusicNote,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.55f),
-                            modifier = Modifier.size(64.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.width(if (compact) 20.dp else 24.dp))
-                Column(
-                    Modifier.height(coverSize).weight(1f),
-                    verticalArrangement = Arrangement.Bottom,
-                ) {
-                    Text(
-                        "Playlist",
-                        style = RevibeType.caption.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                        color = RevibeColors.TextPrimary.copy(alpha = 0.9f),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        detail.playlist.name,
-                        style = RevibeType.hero.copy(
-                            fontSize = effectiveTitleSize,
-                            lineHeight = (effectiveTitleSize.value * 1.06f).sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = (if (compact) -1.2 else -2.4).sp,
-                        ),
-                        color = RevibeColors.TextPrimary,
-                        maxLines = if (compact) 1 else 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(if (compact) 8.dp else 14.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.size(24.dp).clip(CircleShape).background(RevibeColors.Accent),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                "R",
-                                style = RevibeType.caption.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                                color = RevibeColors.OnAccent,
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "Your Library",
-                            style = RevibeType.caption.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                            color = RevibeColors.TextPrimary,
-                        )
-                        if (!compact) {
-                            Text(
-                                "  ·  ${tracks.size} songs, ${formatCollectionDuration(totalDuration)}",
-                                style = RevibeType.caption.copy(fontSize = 14.sp),
-                                color = RevibeColors.TextPrimary.copy(alpha = 0.72f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    if (compact) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            "${tracks.size} songs, ${formatCollectionDuration(totalDuration)}",
-                            style = RevibeType.caption.copy(fontSize = 13.sp),
-                            color = RevibeColors.TextPrimary.copy(alpha = 0.72f),
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(22.dp))
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(RevibeColors.Accent)
-                    .clickable(onClick = onPlay)
-                    .pointerHoverIcon(PointerIcon.Hand),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Rounded.PlayArrow,
-                    contentDescription = "Play playlist",
-                    tint = RevibeColors.OnAccent,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
-            Spacer(Modifier.width(14.dp))
-            PlaylistActionIcon(Icons.Rounded.Shuffle, "Shuffle playlist", onShuffle)
+    CollectionHeader(
+        kind = "Playlist",
+        title = detail.playlist.name,
+        creator = "Your Library",
+        creatorInitial = "R",
+        meta = "${tracks.size} ${if (tracks.size == 1) "song" else "songs"}, ${formatCollectionDuration(totalDuration)}",
+        coverUrl = coverUrl,
+        coverSeed = detail.playlist.id,
+        playing = playing,
+        onPlay = onPlay,
+        onShuffle = onShuffle,
+        actions = {
             PlaylistActionIcon(Icons.Rounded.PersonAdd, "Add songs", onAddSongs)
             Box {
                 PlaylistActionIcon(Icons.Rounded.MoreHoriz, "More playlist options") { optionsOpen = true }
@@ -769,7 +1016,8 @@ private fun PlaylistHeader(
                     )
                 }
             }
-            Spacer(Modifier.weight(1f))
+        },
+        controls = {
             IconAction(
                 Icons.Rounded.Search,
                 contentDescription = "Search in playlist",
@@ -814,23 +1062,12 @@ private fun PlaylistHeader(
                     }
                 }
             }
-        }
-
-        if (searchOpen) {
-            Spacer(Modifier.height(6.dp))
-            PlaylistSearchField(query, onQueryChange, Modifier.padding(horizontal = 24.dp))
-        }
-
-        Spacer(Modifier.height(10.dp))
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        },
+        pills = {
             PlaylistPill("Add", Icons.Rounded.Add, onAddSongs)
             PlaylistPill("Name & details", Icons.Rounded.Edit, onRename)
-        }
-        Spacer(Modifier.height(12.dp))
-    }
+        },
+    )
 }
 
 @Composable
@@ -881,6 +1118,7 @@ private fun PlaylistSearchField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    placeholder: String = "Search in playlist",
 ) {
     Row(
         modifier
@@ -904,7 +1142,7 @@ private fun PlaylistSearchField(
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) {
-                        Text("Search in playlist", style = RevibeType.body.copy(fontSize = 13.sp), color = RevibeColors.TextTertiary)
+                        Text(placeholder, style = RevibeType.body.copy(fontSize = 13.sp), color = RevibeColors.TextTertiary)
                     }
                     inner()
                 }
@@ -966,7 +1204,8 @@ private fun PlaylistTrackRow(
     onPlayNext: () -> Unit,
     onOpenArtist: () -> Unit,
     onOpenAlbum: () -> Unit,
-    onRemove: () -> Unit,
+    showGoToAlbum: Boolean = true,
+    onRemove: (() -> Unit)? = null,
 ) {
     val track = entry.track
     var menuOpen by remember { mutableStateOf(false) }
@@ -1096,7 +1335,7 @@ private fun PlaylistTrackRow(
                                 expanded = menuOpen,
                                 onDismiss = { menuOpen = false },
                                 liked = liked,
-                                showGoToAlbum = track.albumId != null,
+                                showGoToAlbum = showGoToAlbum && track.albumId != null,
                                 showGoToArtist = track.artistId != null,
                                 onToggleLike = { menuOpen = false; onToggleLike() },
                                 onAddToQueue = { menuOpen = false; onAddToQueue() },
@@ -1104,7 +1343,7 @@ private fun PlaylistTrackRow(
                                 onAddToPlaylist = { menuOpen = false; onAddToPlaylist() },
                                 onOpenAlbum = { menuOpen = false; onOpenAlbum() },
                                 onOpenArtist = { menuOpen = false; onOpenArtist() },
-                                onRemove = { menuOpen = false; onRemove() },
+                                onRemove = onRemove?.let { remove -> { menuOpen = false; remove() } },
                             )
                         }
                     }
@@ -1129,66 +1368,185 @@ private fun formatCollectionDuration(ms: Long): String {
     }
 }
 
+private enum class LikedSort(val label: String) {
+    RECENT("Recently added"),
+    TITLE("Title"),
+    ARTIST("Artist"),
+    ALBUM("Album"),
+}
+
 @Composable
 fun LikedScreen(vm: AppViewModel) {
     val state by vm.playerState.collectAsState()
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 6.dp, bottom = 40.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        item {
-            Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(bottom = 20.dp)) {
-                Box(
-                    Modifier
-                        .size(196.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFF6C63FF), LocalAccent.current))),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Rounded.Favorite, contentDescription = null, tint = RevibeColors.OnAccent, modifier = Modifier.size(70.dp))
-                }
-                Spacer(Modifier.width(24.dp))
-                Column(Modifier.weight(1f)) {
-                    CaptionLabel("Playlist")
-                    Spacer(Modifier.height(6.dp))
-                    Text("Liked Songs", style = RevibeType.hero.copy(fontSize = 42.sp, lineHeight = 46.sp), color = RevibeColors.TextPrimary)
-                    Spacer(Modifier.height(8.dp))
-                    Text("${vm.likedTracks.size} songs", style = RevibeType.caption, color = RevibeColors.TextSecondary)
-                    Spacer(Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        RevibeButton("Play", { vm.playLiked() }, icon = Icons.Rounded.PlayArrow)
-                        RevibeButton("Shuffle", { vm.playLiked(shuffled = true) }, kind = ButtonKind.Outline, icon = Icons.Rounded.Shuffle)
-                    }
-                }
+    var query by remember { mutableStateOf("") }
+    var searchOpen by remember { mutableStateOf(false) }
+    var sort by remember { mutableStateOf(LikedSort.RECENT) }
+    var sortOpen by remember { mutableStateOf(false) }
+
+    val tracks = vm.likedTracks
+    val visible = remember(tracks, query, sort) {
+        val filtered = if (query.isBlank()) {
+            tracks
+        } else {
+            tracks.filter {
+                it.title.contains(query, ignoreCase = true) ||
+                    it.artist.contains(query, ignoreCase = true) ||
+                    it.album.contains(query, ignoreCase = true)
             }
         }
-        if (vm.likedTracks.isEmpty()) {
-            item {
-                EmptyState(
-                    title = "No liked songs yet",
-                    message = "Tap the heart on any track and it will appear here.",
-                    action = "Find music",
-                    onAction = { vm.openSearch() },
+        when (sort) {
+            LikedSort.RECENT -> filtered
+            LikedSort.TITLE -> filtered.sortedBy { it.title.lowercase() }
+            LikedSort.ARTIST -> filtered.sortedBy { it.artist.lowercase() }
+            LikedSort.ALBUM -> filtered.sortedBy { it.album.lowercase() }
+        }
+    }
+    val isCurrentLiked = vm.playingPlaylistId == null &&
+        vm.playingAlbumId == null &&
+        state.contextName == "Liked Songs" &&
+        state.current != null
+    val totalDuration = tracks.sumOf { it.durationMs }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val showAlbum = maxWidth >= 620.dp
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 36.dp),
+        ) {
+            item("liked-header") {
+                CollectionHeader(
+                    kind = "Playlist",
+                    title = "Liked Songs",
+                    creator = "Your Library",
+                    creatorInitial = "R",
+                    meta = "${tracks.size} ${if (tracks.size == 1) "song" else "songs"}, ${formatCollectionDuration(totalDuration)}",
+                    coverUrl = null,
+                    coverSeed = "liked-songs",
+                    playing = isCurrentLiked && state.isPlaying,
+                    onPlay = { if (isCurrentLiked) vm.togglePlayPause() else vm.playLiked() },
+                    onShuffle = { vm.playLiked(shuffled = true) },
+                    fallbackTint = Color(0xFF8B5CF6),
+                    coverBrush = Brush.linearGradient(listOf(Color(0xFF8B5CF6), Color(0xFFEC4899))),
+                    coverPlaceholder = {
+                        Icon(
+                            Icons.Rounded.Favorite,
+                            contentDescription = null,
+                            tint = RevibeColors.OnAccent,
+                            modifier = Modifier.size(72.dp),
+                        )
+                    },
+                    controls = {
+                        IconAction(
+                            Icons.Rounded.Search,
+                            contentDescription = "Search in Liked Songs",
+                            onClick = {
+                                searchOpen = !searchOpen
+                                if (!searchOpen) query = ""
+                            },
+                            size = 34.dp,
+                            iconSize = 20.dp,
+                            tint = if (searchOpen) RevibeColors.TextPrimary else RevibeColors.TextSecondary,
+                        )
+                        Box {
+                            Row(
+                                Modifier
+                                    .clip(CircleShape)
+                                    .clickable(onClick = { sortOpen = true })
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    sort.label,
+                                    style = RevibeType.caption.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                                    color = RevibeColors.TextPrimary,
+                                )
+                                Icon(
+                                    Icons.Rounded.Sort,
+                                    contentDescription = null,
+                                    tint = RevibeColors.TextPrimary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = sortOpen,
+                                onDismissRequest = { sortOpen = false },
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(RevibeColors.SurfaceRaised),
+                            ) {
+                                LikedSort.entries.forEach { option ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                option.label,
+                                                style = RevibeType.label,
+                                                color = if (option == sort) RevibeColors.Accent else RevibeColors.TextPrimary,
+                                            )
+                                        },
+                                        onClick = { sort = option; sortOpen = false },
+                                    )
+                                }
+                            }
+                        }
+                    },
                 )
             }
-        } else {
-            item { TrackTableHeader(showAlbum = true) }
-            itemsIndexed(vm.likedTracks, key = { _, track -> track.id }) { index, track ->
-                TrackRow(
-                    track = track,
-                    index = index + 1,
-                    isCurrent = state.current?.id == track.id,
-                    isPlaying = state.isPlaying,
-                    liked = true,
-                    onPlay = { vm.play(track, vm.likedTracks, "Liked Songs") },
-                    onToggleLike = { vm.toggleLike(track) },
-                    onAddToPlaylist = { vm.addToPlaylistTrack = track },
-                    onAddToQueue = { vm.addToQueue(track) },
-                    onPlayNext = { vm.playNext(track) },
-                    onOpenArtist = { vm.openArtist(track.artistId) },
-                    onOpenAlbum = { vm.navigateToAlbumId(track.albumId) },
-                )
+            if (searchOpen) {
+                item("liked-search") {
+                    PlaylistSearchField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                        placeholder = "Search in Liked Songs",
+                    )
+                }
+            }
+            if (tracks.isEmpty()) {
+                item("liked-empty") {
+                    EmptyState(
+                        title = "No liked songs yet",
+                        message = "Tap the heart on any track and it will appear here.",
+                        action = "Find music",
+                        onAction = { vm.openSearch() },
+                    )
+                }
+            } else {
+                item("liked-table-header") {
+                    PlaylistTableHeader(showAlbum = showAlbum, showDate = false)
+                }
+                if (visible.isEmpty()) {
+                    item("liked-no-matches") {
+                        Text(
+                            "No songs match \"$query\" in Liked Songs.",
+                            style = RevibeType.body,
+                            color = RevibeColors.TextSecondary,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 24.dp),
+                        )
+                    }
+                }
+                itemsIndexed(visible, key = { _, track -> track.id }) { index, track ->
+                    PlaylistTrackRow(
+                        entry = PlaylistTrackEntry(
+                            track = track,
+                            addedAt = 0L,
+                            entryId = track.id,
+                            position = index + 1,
+                        ),
+                        index = index + 1,
+                        showAlbum = showAlbum,
+                        showDate = false,
+                        isCurrent = state.current?.id == track.id,
+                        isPlaying = state.isPlaying,
+                        liked = true,
+                        onPlay = { vm.play(track, vm.likedTracks, "Liked Songs") },
+                        onToggleLike = { vm.toggleLike(track) },
+                        onAddToPlaylist = { vm.addToPlaylistTrack = track },
+                        onAddToQueue = { vm.addToQueue(track) },
+                        onPlayNext = { vm.playNext(track) },
+                        onOpenArtist = { vm.openArtist(track.artistId) },
+                        onOpenAlbum = { vm.navigateToAlbumId(track.albumId) },
+                    )
+                }
             }
         }
     }

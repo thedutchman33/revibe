@@ -1,8 +1,10 @@
 package com.revibe.catalog
 
 import com.revibe.model.Album
-import com.revibe.model.Artist
 import com.revibe.model.MusicSourceId
+import com.revibe.model.SearchContinuations
+import com.revibe.model.SearchKind
+import com.revibe.model.SearchPage
 import com.revibe.model.SearchResults
 import com.revibe.model.Track
 import kotlinx.coroutines.CancellationException
@@ -50,8 +52,24 @@ class MusicSourceManager(private val sources: List<CatalogSource>) {
         val playlists = perSource.flatMap { it.playlists }
             .distinctBy { it.id }
             .take((limit / 3).coerceAtLeast(4))
-        SearchResults(query, tracks, albums, artists, playlists)
+        val continuations = perSource.fold(SearchContinuations()) { merged, results ->
+            SearchContinuations(
+                songs = merged.songs ?: results.continuations.songs,
+                albums = merged.albums ?: results.continuations.albums,
+                artists = merged.artists ?: results.continuations.artists,
+                playlists = merged.playlists ?: results.continuations.playlists,
+            )
+        }
+        SearchResults(query, tracks, albums, artists, playlists, continuations)
     }
+
+    suspend fun searchPage(
+        query: String,
+        market: String,
+        kind: SearchKind,
+        continuation: String,
+        limit: Int,
+    ): SearchPage = primary.searchPage(query, market, kind, continuation, limit)
 
     suspend fun album(albumId: String, market: String) =
         (sourceFor(albumId) ?: guarded(albumId)).album(albumId, market)
@@ -105,6 +123,20 @@ class MusicSourceManager(private val sources: List<CatalogSource>) {
             }
         }
         return mixes.distinctBy { it.id }
+    }
+
+    suspend fun officialIndiaHits(market: String): List<Album> {
+        val hits = mutableListOf<Album>()
+        for (source in sources) {
+            try {
+                hits += source.officialIndiaHits(market)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                // A provider without a regional home shelf contributes nothing.
+            }
+        }
+        return hits.distinctBy { it.id }
     }
 
     suspend fun shelfTracks(query: String, market: String, limit: Int): List<Track> {

@@ -82,7 +82,13 @@ data class UpdateConfig(
     val updatesDirectory: String,
     /** Allows the unsigned GitHub Actions EXE release when no Authenticode pin exists. */
     val allowUnsignedInstaller: Boolean = false,
-)
+    /** Installer types this platform can launch. Android only accepts APKs. */
+    val installerExtensions: List<String> = listOf("exe", "msi"),
+) {
+    init {
+        require(installerExtensions.isNotEmpty()) { "At least one installer extension is required." }
+    }
+}
 
 enum class PublisherStatus {
     VALID,

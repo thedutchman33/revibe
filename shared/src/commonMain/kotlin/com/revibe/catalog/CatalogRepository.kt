@@ -4,6 +4,8 @@ import com.revibe.model.Album
 import com.revibe.model.AlbumDetail
 import com.revibe.model.Artist
 import com.revibe.model.ArtistDetail
+import com.revibe.model.SearchKind
+import com.revibe.model.SearchPage
 import com.revibe.model.SearchResults
 import com.revibe.model.Track
 
@@ -36,6 +38,14 @@ class CatalogRepository(
         searchCache[key] = results
         return results
     }
+
+    suspend fun searchPage(
+        query: String,
+        market: String,
+        kind: SearchKind,
+        continuation: String,
+        limit: Int = 24,
+    ): SearchPage = sources.searchPage(query, market, kind, continuation, limit)
 
     suspend fun album(albumId: String, market: String): AlbumDetail {
         albumCache[albumId]?.let { return it }
@@ -78,6 +88,8 @@ class CatalogRepository(
         sources.shelfAlbums(query, market, limit)
 
     suspend fun officialMixes(market: String): List<Album> = sources.officialMixes(market)
+
+    suspend fun officialIndiaHits(market: String): List<Album> = sources.officialIndiaHits(market)
 
     suspend fun shelfTracks(query: String, market: String, limit: Int = 20): List<Track> =
         sources.shelfTracks(query, market, limit)

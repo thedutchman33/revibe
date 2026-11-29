@@ -5,6 +5,8 @@ import com.revibe.model.AlbumDetail
 import com.revibe.model.Artist
 import com.revibe.model.ArtistDetail
 import com.revibe.model.MusicSourceId
+import com.revibe.model.SearchKind
+import com.revibe.model.SearchPage
 import com.revibe.model.SearchResults
 import com.revibe.model.Track
 import kotlinx.coroutines.async
@@ -33,6 +35,18 @@ interface CatalogSource {
 
     /** Provider-curated mixes from a home feed; sources without one return nothing. */
     suspend fun officialMixes(market: String): List<Album> = emptyList()
+
+    /** Provider-curated regional hit playlists, e.g. YouTube Music's India shelf. */
+    suspend fun officialIndiaHits(market: String): List<Album> = emptyList()
+
+    /** Loads the next provider page for one search tab. */
+    suspend fun searchPage(
+        query: String,
+        market: String,
+        kind: SearchKind,
+        continuation: String,
+        limit: Int,
+    ): SearchPage = SearchPage(kind)
 
     /**
      * Provider shelves used to recommend albums, playlists and adjacent artists for

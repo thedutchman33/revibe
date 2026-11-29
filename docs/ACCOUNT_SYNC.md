@@ -4,10 +4,22 @@ Revibe remains local-first. SQLite is the device library and still works with no
 Auth provides accounts and Supabase Postgres is the central replication store. InnerTubeX remains the
 only online catalog, stream resolver and native queue.
 
-> **Cloud status:** the desktop client, SQLite v5 migration, two Supabase SQL/RLS migrations and
-> mocked two-device tests are implemented. The SQL has **not** been applied to a real Supabase project
-> and a real two-device cloud run has **not** been performed, because no project URL/anon key was
-> supplied. Do not treat the mocked simulator as proof that RLS or GoTrue is configured correctly.
+> **Cloud status:** both migrations are applied to the live project. Verified on 2026-11-28 with a
+> real account against `gvwcgewdyflumqbajwvm.supabase.co`:
+>
+> - email sign-up returned a session and created the profile/preferences rows via the trigger;
+> - a like, playlist, playlist track and history row pushed from the Android client were readable
+>   through PostgREST with the same user's token;
+> - rows written the way the Windows client writes them appeared on Android after one `Sync now`;
+> - a playlist, like and history row pushed by the real desktop stack (`JdbcLibraryStore` +
+>   `SyncEngine` + `CloudSyncApi`, see `LiveDesktopCloudSyncTest`) appeared on the phone;
+> - `user_devices` recorded `realme RMX3660 · Android` / `Android 15 · RMX3660`;
+> - RLS denied anonymous reads of `profiles` and scoped every row to the signed-in `user_id`.
+>
+> The Windows **GUI** was not driven in that session: the desktop sync test runs the same
+> repositories, engine and HTTP client headlessly. Sign in on Windows to confirm the visual flow.
+> Google sign-in still requires a human at the consent screen; the Supabase provider and the
+> `revibe://auth-callback` redirect were confirmed reachable (HTTP 302 to Google, no redirect error).
 
 ## Set up a project
 

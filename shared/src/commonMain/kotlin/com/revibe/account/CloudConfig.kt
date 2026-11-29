@@ -18,7 +18,7 @@ data class CloudConfig(
             baseUrl.isBlank() -> "Cloud sync is not configured. Set REVIBE_SUPABASE_URL and REVIBE_SUPABASE_ANON_KEY."
             anonKey.isBlank() -> "Cloud sync is not configured. The Supabase anon key is missing."
             !isAcceptableUrl(baseUrl) -> "Supabase URL must use https:// (localhost is allowed for development)."
-            isServiceRoleKey(anonKey) -> "Service-role keys are not allowed in Revibe. Use the publishable/anon key."
+            isServiceRoleKey(anonKey) -> "Service-role keys are not allowed in ReVibe. Use the publishable/anon key."
             else -> null
         }
     }

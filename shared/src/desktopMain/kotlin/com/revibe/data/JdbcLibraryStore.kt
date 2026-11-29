@@ -145,6 +145,7 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
                     id TEXT PRIMARY KEY,
                     name TEXT NOT NULL,
                     description TEXT NOT NULL DEFAULT '',
+                    cover_url TEXT,
                     created_at INTEGER NOT NULL,
                     updated_at INTEGER NOT NULL
                 )
@@ -289,6 +290,20 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
         }
         migrateHistorySchema()
         migrateSyncSchema()
+        migratePlaylistCoverSchema()
+    }
+
+    /** Adds the optional user-selected playlist cover to older databases. */
+    private fun migratePlaylistCoverSchema() {
+        val columns = mutableSetOf<String>()
+        connection.createStatement().use { statement ->
+            statement.executeQuery("PRAGMA table_info(playlists)").use { rows ->
+                while (rows.next()) columns += rows.getString("name")
+            }
+        }
+        if ("cover_url" !in columns) {
+            connection.createStatement().use { it.execute("ALTER TABLE playlists ADD COLUMN cover_url TEXT") }
+        }
     }
 
     /** Adds behavior columns to databases created before the queue milestone. */
@@ -708,11 +723,12 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
         connection.prepareStatement(
             """
             SELECT p.*, (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id) AS track_count,
-                (SELECT COALESCE(NULLIF(t.artwork_url, ''), NULLIF(t.local_path, ''))
-                    FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
-                    WHERE pt.playlist_id = p.id
-                      AND COALESCE(NULLIF(t.artwork_url, ''), NULLIF(t.local_path, '')) IS NOT NULL
-                    ORDER BY pt.position ASC, pt.entry_id ASC LIMIT 1) AS artwork_url
+                COALESCE(NULLIF(p.cover_url, ''),
+                    (SELECT COALESCE(NULLIF(t.artwork_url, ''), NULLIF(t.local_path, ''))
+                        FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
+                        WHERE pt.playlist_id = p.id
+                          AND COALESCE(NULLIF(t.artwork_url, ''), NULLIF(t.local_path, '')) IS NOT NULL
+                        ORDER BY pt.position ASC, pt.entry_id ASC LIMIT 1)) AS artwork_url
             FROM playlists p ORDER BY p.updated_at DESC
             """.trimIndent(),
         ).use { statement ->
@@ -728,11 +744,12 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
         connection.prepareStatement(
             """
             SELECT p.*, (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id) AS track_count,
-                (SELECT COALESCE(NULLIF(t.artwork_url, ''), NULLIF(t.local_path, ''))
-                    FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
-                    WHERE pt.playlist_id = p.id
-                      AND COALESCE(NULLIF(t.artwork_url, ''), NULLIF(t.local_path, '')) IS NOT NULL
-                    ORDER BY pt.position ASC, pt.entry_id ASC LIMIT 1) AS artwork_url
+                COALESCE(NULLIF(p.cover_url, ''),
+                    (SELECT COALESCE(NULLIF(t.artwork_url, ''), NULLIF(t.local_path, ''))
+                        FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
+                        WHERE pt.playlist_id = p.id
+                          AND COALESCE(NULLIF(t.artwork_url, ''), NULLIF(t.local_path, '')) IS NOT NULL
+                        ORDER BY pt.position ASC, pt.entry_id ASC LIMIT 1)) AS artwork_url
             FROM playlists p WHERE p.id = ?
             """.trimIndent(),
         ).use { statement ->
@@ -792,6 +809,19 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
         Unit
     }
 
+    override suspend fun setPlaylistCover(playlistId: String, coverUrl: String?) = withDb { connection ->
+        connection.transaction {
+            connection.prepareStatement("UPDATE playlists SET cover_url = ?, updated_at = ? WHERE id = ?").use { statement ->
+                statement.setString(1, coverUrl)
+                statement.setLong(2, System.currentTimeMillis())
+                statement.setString(3, playlistId)
+                statement.executeUpdate()
+            }
+            enqueueUpsert(connection, SyncEntityType.PLAYLIST, playlistId)
+        }
+        Unit
+    }
+
     override suspend fun deletePlaylist(playlistId: String) = withDb { connection ->
         connection.transaction {
             connection.prepareStatement("DELETE FROM playlist_tracks WHERE playlist_id = ?").use { statement ->
@@ -834,10 +864,11 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
             """
             SELECT p.*,
                 (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id) AS track_count,
-                (SELECT COALESCE(t.artwork_url, t.local_path) FROM playlist_tracks pt
-                    JOIN tracks t ON t.id = pt.track_id
-                    WHERE pt.playlist_id = p.id AND COALESCE(t.artwork_url, t.local_path) IS NOT NULL
-                    ORDER BY pt.position ASC LIMIT 1) AS artwork_url,
+                COALESCE(NULLIF(p.cover_url, ''),
+                    (SELECT COALESCE(t.artwork_url, t.local_path) FROM playlist_tracks pt
+                        JOIN tracks t ON t.id = pt.track_id
+                        WHERE pt.playlist_id = p.id AND COALESCE(t.artwork_url, t.local_path) IS NOT NULL
+                        ORDER BY pt.position ASC LIMIT 1)) AS artwork_url,
                 pp.played_at AS last_played_at
             FROM playlist_plays pp
             JOIN playlists p ON p.id = pp.playlist_id
@@ -860,6 +891,14 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
                 }
             }
         }
+    }
+
+    override suspend fun clearPlaylistPlay(playlistId: String) = withDb { connection ->
+        connection.prepareStatement("DELETE FROM playlist_plays WHERE playlist_id = ?").use { statement ->
+            statement.setString(1, playlistId)
+            statement.executeUpdate()
+        }
+        Unit
     }
 
     override suspend fun playlistTracks(playlistId: String): List<Track> = withDb { connection ->
@@ -1101,6 +1140,50 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
                 }
             }
         }
+    }
+
+    override suspend fun removeTrackHistory(trackId: String) = withDb { connection ->
+        connection.transaction {
+            val syncIds = connection.prepareStatement(
+                "SELECT sync_id FROM history WHERE track_id = ? AND sync_id IS NOT NULL",
+            ).use { statement ->
+                statement.setString(1, trackId)
+                statement.executeQuery().use { rows ->
+                    buildList { while (rows.next()) add(rows.getString(1)) }
+                }
+            }
+            connection.prepareStatement("DELETE FROM history WHERE track_id = ?").use { statement ->
+                statement.setString(1, trackId)
+                statement.executeUpdate()
+            }
+            syncIds.forEach { enqueueDelete(connection, SyncEntityType.HISTORY, it) }
+        }
+        Unit
+    }
+
+    override suspend fun removeAlbumHistory(albumId: String) = withDb { connection ->
+        connection.transaction {
+            val syncIds = connection.prepareStatement(
+                """
+                SELECT h.sync_id FROM history h
+                JOIN tracks t ON t.id = h.track_id
+                WHERE t.album_id = ? AND h.sync_id IS NOT NULL
+                """.trimIndent(),
+            ).use { statement ->
+                statement.setString(1, albumId)
+                statement.executeQuery().use { rows ->
+                    buildList { while (rows.next()) add(rows.getString(1)) }
+                }
+            }
+            connection.prepareStatement(
+                "DELETE FROM history WHERE track_id IN (SELECT id FROM tracks WHERE album_id = ?)",
+            ).use { statement ->
+                statement.setString(1, albumId)
+                statement.executeUpdate()
+            }
+            syncIds.forEach { enqueueDelete(connection, SyncEntityType.HISTORY, it) }
+        }
+        Unit
     }
 
     override suspend fun userActivity(): UserActivitySnapshot = withDb { connection ->
@@ -1356,6 +1439,19 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
         }
     }
 
+    override suspend fun getSettings(keys: List<String>): Map<String, String?> = withDb { connection ->
+        if (keys.isEmpty()) return@withDb emptyMap()
+        val placeholders = keys.joinToString(",") { "?" }
+        val values = mutableMapOf<String, String?>()
+        connection.prepareStatement("SELECT key, value FROM settings WHERE key IN ($placeholders)").use { statement ->
+            keys.forEachIndexed { index, key -> statement.setString(index + 1, key) }
+            statement.executeQuery().use { rows ->
+                while (rows.next()) values[rows.getString(1)] = rows.getString(2)
+            }
+        }
+        keys.associateWith { values[it] }
+    }
+
     override suspend fun setSetting(key: String, value: String) = withDb { connection ->
         connection.transaction {
             connection.prepareStatement(
@@ -1457,6 +1553,16 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
             tracks.forEach { upsertTrack(connection, it) }
         }
         Unit
+    }
+
+    override suspend fun tracksMissingDuration(limit: Int): List<Track> = withDb { connection ->
+        connection.prepareStatement(
+            "SELECT * FROM tracks WHERE duration_ms <= 0 AND source = ? ORDER BY rowid LIMIT ?",
+        ).use { statement ->
+            statement.setString(1, MusicSourceId.YOUTUBE_MUSIC.name)
+            statement.setInt(2, limit)
+            statement.executeQuery().use { it.mapTracks() }
+        }
     }
 
     // ----------------------------------------------------------------- imports
@@ -3071,6 +3177,7 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
         trackCount = getInt("track_count"),
         createdAt = getLong("created_at"),
         artworkUrl = runCatching { getString("artwork_url") }.getOrNull(),
+        coverUrl = runCatching { getString("cover_url") }.getOrNull(),
     )
 
     private fun <T> Connection.transaction(block: () -> T): T {

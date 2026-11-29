@@ -106,6 +106,49 @@ object AuthValidation {
     }
 }
 
+/**
+ * One in-flight password recovery. The verifier is useless on its own: the
+ * matching single-use code only exists inside the email Revibe just sent.
+ */
+data class PendingRecovery(
+    val email: String,
+    val codeVerifier: String,
+    val createdAt: Long,
+)
+
+/**
+ * Survives the round trip through the user's inbox, so the app can finish a
+ * recovery after Android has evicted the process.
+ */
+interface PasswordRecoveryStore {
+    suspend fun load(): PendingRecovery?
+    suspend fun save(pending: PendingRecovery)
+    suspend fun clear()
+}
+
+/**
+ * A launcher that can receive the recovery redirect while the app is running.
+ * Android receives a deep link through the Activity instead.
+ */
+interface RecoveryCallbackSource {
+    suspend fun awaitRecoveryCode(timeoutMillis: Long): String?
+}
+
+/** Desktop keeps the verifier in memory: the app stays open while the link is clicked. */
+class InMemoryPasswordRecoveryStore : PasswordRecoveryStore {
+    private var pending: PendingRecovery? = null
+
+    override suspend fun load(): PendingRecovery? = pending
+
+    override suspend fun save(pending: PendingRecovery) {
+        this.pending = pending
+    }
+
+    override suspend fun clear() {
+        pending = null
+    }
+}
+
 /** PKCE code returned by the browser round trip. The verifier never leaves the process. */
 data class OAuthAuthorization(val code: String, val codeVerifier: String)
 

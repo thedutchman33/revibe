@@ -37,7 +37,7 @@ compose.desktop {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "Revibe"
             packageVersion = revibeVersion
-            description = "Revibe - Your music. Your vibe."
+            description = "ReVibe - Your music. Your vibe."
             vendor = "Revibe"
             copyright = "Copyright 2026 Revibe"
             // java.net.http is used by the update downloader; without it every
@@ -45,7 +45,7 @@ compose.desktop {
             modules("java.sql", "java.naming", "java.net.http", "jdk.httpserver", "jdk.unsupported")
             windows {
                 iconFile.set(project.file("icons/revibe.ico"))
-                menuGroup = "Revibe"
+                menuGroup = "ReVibe"
                 shortcut = true
                 dirChooser = true
                 perUserInstall = true

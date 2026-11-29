@@ -28,7 +28,7 @@ class DesktopOAuthLauncher(
     private val port: Int = DEFAULT_PORT,
     private val timeoutMillis: Long = 180_000,
     private val openBrowser: (String) -> Unit = ::openSystemBrowser,
-) : OAuthLauncher {
+) : OAuthLauncher, RecoveryCallbackSource {
 
     override val isConfigured: Boolean get() = config.isConfigured
 
@@ -67,10 +67,10 @@ class DesktopOAuthLauncher(
         server.createContext(callbackPath) { exchange ->
             runCatching {
                 val parameters = parseQuery(exchange.requestURI.rawQuery)
-                respondWithPage(exchange, "Sign-in complete", "You can close this window and return to Revibe.")
+                respondWithPage(exchange, "Sign-in complete", "You can close this window and return to ReVibe.")
                 if (!pending.isCompleted) pending.complete(parameters)
             }.onFailure {
-                respondWithPage(exchange, "Sign-in failed", "Return to Revibe and try again.")
+                respondWithPage(exchange, "Sign-in failed", "Return to ReVibe and try again.")
                 if (!pending.isCompleted) pending.complete(emptyMap())
             }
             exchange.close()
@@ -103,6 +103,37 @@ class DesktopOAuthLauncher(
             val code = callback["code"]?.takeIf { it.isNotBlank() }
                 ?: throw OAuthException("Google sign-in did not return an authorization code. Try again.")
             OAuthAuthorization(code = code, codeVerifier = verifier)
+        } finally {
+            server.stop(0)
+            executor.shutdownNow()
+        }
+    }
+
+    /**
+     * Waits for the password-recovery link to reach the same loopback listener
+     * the Google flow uses. The user opens the emailed link while Revibe runs;
+     * the code is exchanged by [AuthManager.completePasswordReset].
+     */
+    override suspend fun awaitRecoveryCode(timeoutMillis: Long): String? = withContext(Dispatchers.IO) {
+        val server = try {
+            HttpServer.create(InetSocketAddress("127.0.0.1", port), 0)
+        } catch (_: BindException) {
+            throw OAuthException("Port $port is already in use. Close the other sign-in window and try again.", cancelled = true)
+        }
+        val executor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "revibe-recovery").apply { isDaemon = true }
+        }
+        server.executor = executor
+        val pending = CompletableDeferred<String?>()
+        server.createContext(REDIRECT_PATH) { exchange ->
+            val parameters = runCatching { parseQuery(exchange.requestURI.rawQuery) }.getOrDefault(emptyMap())
+            respondWithPage(exchange, "Password reset", "Return to ReVibe to choose a new password.")
+            exchange.close()
+            if (!pending.isCompleted) pending.complete(parameters["code"])
+        }
+        server.start()
+        try {
+            withTimeoutOrNull(timeoutMillis) { pending.await() }
         } finally {
             server.stop(0)
             executor.shutdownNow()
@@ -152,6 +183,9 @@ class DesktopOAuthLauncher(
         const val DEFAULT_PORT = 8765
         const val REDIRECT_PATH = "/auth/callback"
         const val REDIRECT_URI = "http://127.0.0.1:$DEFAULT_PORT$REDIRECT_PATH"
+
+        /** Marks the recovery round trip so it can never be mistaken for a Google sign-in. */
+        const val RECOVERY_REDIRECT_URI = "$REDIRECT_URI?flow=recovery"
     }
 }
 

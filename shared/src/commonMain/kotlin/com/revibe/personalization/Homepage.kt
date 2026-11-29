@@ -46,7 +46,7 @@ object UserMaturityService {
  */
 enum class HomepageSectionKind {
     RECENTLY_PLAYED,
-    MADE_FOR_YOU,
+    INDIA_HITS,
     TOP_MIXES,
     FOLLOWED_ARTISTS,
     DISCOVERY,
@@ -68,9 +68,9 @@ object HomepageSectionManager {
 
         if (hasRecentHistory) sections += HomepageSectionKind.RECENTLY_PLAYED
 
-        if (maturity != UserMaturity.NEW && snapshot.topArtists.isNotEmpty()) {
-            sections += HomepageSectionKind.MADE_FOR_YOU
-        }
+        // The provider's India shelf is editorial, not personalised, so it is
+        // available to every user and replaces the old Made for you section.
+        sections += HomepageSectionKind.INDIA_HITS
 
         if (maturity == UserMaturity.ACTIVE || maturity == UserMaturity.ESTABLISHED) {
             if (snapshot.topArtists.isNotEmpty()) sections += HomepageSectionKind.TOP_MIXES

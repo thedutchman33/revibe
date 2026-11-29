@@ -32,15 +32,15 @@
 
 [Setup]
 AppId={#AppId}
-AppName=Revibe
+AppName=ReVibe
 AppVersion={#AppVersion}
-AppVerName=Revibe {#AppVersion}
+AppVerName=ReVibe {#AppVersion}
 AppPublisher=Revibe
 AppPublisherURL=https://github.com/thedutchman33/revibe
 AppSupportURL=https://github.com/thedutchman33/revibe/issues
 AppUpdatesURL=https://github.com/thedutchman33/revibe/releases
 DefaultDirName={#DefaultDirName}
-DefaultGroupName=Revibe
+DefaultGroupName=ReVibe
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -51,14 +51,14 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 SetupIconFile=..\icons\revibe.ico
-UninstallDisplayName=Revibe
+UninstallDisplayName=ReVibe
 UninstallDisplayIcon={app}\Revibe.exe
 CloseApplications=yes
 RestartApplications=no
 SetupLogging=yes
 VersionInfoVersion={#AppVersion}
-VersionInfoDescription=Revibe installer
-VersionInfoProductName=Revibe
+VersionInfoDescription=ReVibe installer
+VersionInfoProductName=ReVibe
 VersionInfoProductVersion={#AppVersion}
 VersionInfoCompany=Revibe
 
@@ -74,11 +74,11 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 [Icons]
 ; The running app sets the same AppUserModelID so Windows keeps the Revibe
 ; taskbar icon and pinning instead of grouping it under a generic JVM icon.
-Name: "{autoprograms}\Revibe"; Filename: "{app}\Revibe.exe"; WorkingDir: "{app}"; AppUserModelID: "Revibe.Desktop"
-Name: "{autodesktop}\Revibe"; Filename: "{app}\Revibe.exe"; WorkingDir: "{app}"; Tasks: desktopicon; AppUserModelID: "Revibe.Desktop"
+Name: "{autoprograms}\ReVibe"; Filename: "{app}\Revibe.exe"; WorkingDir: "{app}"; AppUserModelID: "Revibe.Desktop"
+Name: "{autodesktop}\ReVibe"; Filename: "{app}\Revibe.exe"; WorkingDir: "{app}"; Tasks: desktopicon; AppUserModelID: "Revibe.Desktop"
 
 [Run]
-Filename: "{app}\Revibe.exe"; Description: "{cm:LaunchProgram,Revibe}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Revibe.exe"; Description: "{cm:LaunchProgram,ReVibe}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 ; JNativeHook and other libraries can extract files beside the app at runtime.

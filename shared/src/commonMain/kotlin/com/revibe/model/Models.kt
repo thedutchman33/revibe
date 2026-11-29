@@ -71,6 +71,7 @@ data class Track(
         }
 }
 
+@Serializable
 data class Album(
     val id: String,
     val title: String,
@@ -85,6 +86,7 @@ data class Album(
     val isPlaylist: Boolean = false,
 )
 
+@Serializable
 data class Artist(
     val id: String,
     val name: String,
@@ -99,8 +101,10 @@ data class Playlist(
     val description: String = "",
     val trackCount: Int = 0,
     val createdAt: Long = 0,
-    /** First available track cover; playlists have no cover of their own. */
+    /** The cover shown for this playlist: a custom cover, else the first track cover. */
     val artworkUrl: String? = null,
+    /** A user-selected cover. Empty means fall back to the first track cover. */
+    val coverUrl: String? = null,
 )
 
 /** A playlist row with a unique entry id, explicit order and real added-at timestamp. */
@@ -135,12 +139,49 @@ data class ArtistDetail(
     val albums: List<Album> = emptyList(),
 )
 
+enum class SearchKind { SONGS, ALBUMS, ARTISTS, PLAYLISTS }
+
+/** Provider continuation tokens for each search tab. */
+data class SearchContinuations(
+    val songs: String? = null,
+    val albums: String? = null,
+    val artists: String? = null,
+    val playlists: String? = null,
+) {
+    fun tokenFor(kind: SearchKind): String? = when (kind) {
+        SearchKind.SONGS -> songs
+        SearchKind.ALBUMS -> albums
+        SearchKind.ARTISTS -> artists
+        SearchKind.PLAYLISTS -> playlists
+    }
+
+    fun withToken(kind: SearchKind, token: String?): SearchContinuations = when (kind) {
+        SearchKind.SONGS -> copy(songs = token)
+        SearchKind.ALBUMS -> copy(albums = token)
+        SearchKind.ARTISTS -> copy(artists = token)
+        SearchKind.PLAYLISTS -> copy(playlists = token)
+    }
+}
+
+/** One additional page for a single search tab. */
+data class SearchPage(
+    val kind: SearchKind,
+    val tracks: List<Track> = emptyList(),
+    val albums: List<Album> = emptyList(),
+    val artists: List<Artist> = emptyList(),
+    val playlists: List<Album> = emptyList(),
+    val next: String? = null,
+) {
+    val isEmpty: Boolean get() = tracks.isEmpty() && albums.isEmpty() && artists.isEmpty() && playlists.isEmpty()
+}
+
 data class SearchResults(
     val query: String,
     val tracks: List<Track> = emptyList(),
     val albums: List<Album> = emptyList(),
     val artists: List<Artist> = emptyList(),
     val playlists: List<Album> = emptyList(),
+    val continuations: SearchContinuations = SearchContinuations(),
 ) {
     val isEmpty: Boolean get() = tracks.isEmpty() && albums.isEmpty() && artists.isEmpty() && playlists.isEmpty()
 }

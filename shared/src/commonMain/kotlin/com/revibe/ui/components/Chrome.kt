@@ -1,6 +1,5 @@
 package com.revibe.ui.components
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,7 +50,6 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import com.revibe.account.AccountState
 import com.revibe.sync.SyncPhase
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Search
@@ -90,9 +88,7 @@ import androidx.compose.ui.unit.sp
 import com.revibe.library.PlaylistRecency
 import com.revibe.model.LayoutSpec
 import com.revibe.model.Playlist
-import com.revibe.model.Track
 import com.revibe.model.formatDuration
-import com.revibe.playback.PlayerState
 import com.revibe.playback.RepeatMode
 import com.revibe.ui.AppViewModel
 import com.revibe.ui.RightTab
@@ -110,18 +106,22 @@ fun RevibeLogo(
     Box(
         modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.28f))
-            .background(Brush.linearGradient(listOf(RevibeColors.Accent, Color(0xFF6FE3B0)))),
+            .clip(RoundedCornerShape(size * 0.24f))
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF41E58F), Color(0xFF2BD276), Color(0xFF18B758)),
+                ),
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(size * 0.09f), verticalAlignment = Alignment.CenterVertically) {
-            listOf(0.36f, 0.6f, 0.46f).forEach { fraction ->
+        Row(horizontalArrangement = Arrangement.spacedBy(size * 0.045f), verticalAlignment = Alignment.CenterVertically) {
+            listOf(0.22f, 0.42f, 0.6f, 0.37f, 0.2f).forEach { fraction ->
                 Box(
                     Modifier
-                        .width(size * 0.11f)
+                        .width(size * 0.08f)
                         .height(size * fraction)
-                        .clip(RoundedCornerShape(size * 0.06f))
-                        .background(RevibeColors.OnAccent),
+                        .clip(RoundedCornerShape(size * 0.04f))
+                        .background(Color.Black),
                 )
             }
         }

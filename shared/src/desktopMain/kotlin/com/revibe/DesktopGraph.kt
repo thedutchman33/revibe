@@ -209,15 +209,18 @@ fun createDesktopGraph(): AppGraph {
         anonKey = System.getenv(CloudEnvironment.ANON_KEY)?.takeIf { it.isNotBlank() }
             ?: RevibeBuildInfo.supabaseAnonKey,
     )
+    val oauthLauncher = DesktopOAuthLauncher(cloudConfig)
     val auth = AuthManager(
         config = cloudConfig,
         api = AuthApi(http, cloudConfig),
         sessionStore = DpapiAuthSessionStore(File(homeDir, "account.session")),
-        oauth = DesktopOAuthLauncher(cloudConfig),
+        oauth = oauthLauncher,
+        recoveryRedirectUri = DesktopOAuthLauncher.RECOVERY_REDIRECT_URI,
+        recoveryCallback = oauthLauncher,
     )
     val deviceName = System.getenv("COMPUTERNAME")?.takeIf { it.isNotBlank() }?.let { "$it · Windows" } ?: "Windows desktop"
     val sync = SyncEngine(
-        api = CloudSyncApi(http, cloudConfig),
+        api = CloudSyncApi(http, cloudConfig, clientInfo = "revibe-desktop"),
         auth = auth,
         store = store,
         settings = settings,

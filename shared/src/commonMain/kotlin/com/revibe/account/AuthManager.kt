@@ -16,10 +16,16 @@ class AuthManager(
     private val api: AuthApi,
     private val sessionStore: AuthSessionStore,
     private val oauth: OAuthLauncher? = null,
+    private val recoveryStore: PasswordRecoveryStore = InMemoryPasswordRecoveryStore(),
+    /** Where the recovery email should send the one-time code; null uses the Site URL. */
+    private val recoveryRedirectUri: String? = null,
+    /** Desktop can wait on its loopback listener; Android receives a deep link instead. */
+    private val recoveryCallback: RecoveryCallbackSource? = null,
     private val now: () -> Long = { System.currentTimeMillis() },
 ) {
     private val mutex = Mutex()
     private var session: StoredSession? = null
+    private var googleSignInInFlight = false
 
     private val _state = MutableStateFlow<AccountState>(
         if (config.isConfigured) AccountState.Restoring else AccountState.NotConfigured(config.validationError.orEmpty()),
@@ -97,20 +103,32 @@ class AuthManager(
             ?: throw AuthException("Google sign-in is not available in this build. Use email and password instead.", 0)
         if (!launcher.isConfigured) {
             throw AuthException(
-                "Google sign-in is not configured. Enable the Google provider in Supabase and add the Revibe redirect URL.",
+                "Google sign-in is not configured. Enable the Google provider in Supabase and add the ReVibe redirect URL.",
                 0,
             )
         }
-        val authorization = try {
-            launcher.authorize("google")
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: OAuthException) {
-            throw AuthException(error.message ?: "Google sign-in failed. Try again.", 0, error)
-        } catch (error: Exception) {
-            throw AuthException("Google sign-in could not be completed. Try again.", 0, error)
+        // A double tap used to open two consent tabs; only one round trip may run.
+        val claimed = mutex.withLock {
+            if (googleSignInInFlight) false else {
+                googleSignInInFlight = true
+                true
+            }
         }
-        adoptSession(api.exchangeOAuthCode(authorization.code, authorization.codeVerifier))
+        if (!claimed) throw AuthException("Google sign-in is already open in your browser.", 0)
+        try {
+            val authorization = try {
+                launcher.authorize("google")
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: OAuthException) {
+                throw AuthException(error.message ?: "Google sign-in failed. Try again.", 0, error)
+            } catch (error: Exception) {
+                throw AuthException("Google sign-in could not be completed. Try again.", 0, error)
+            }
+            adoptSession(api.exchangeOAuthCode(authorization.code, authorization.codeVerifier))
+        } finally {
+            mutex.withLock { googleSignInInFlight = false }
+        }
     }
 
     suspend fun signOut() {
@@ -123,12 +141,72 @@ class AuthManager(
         }
     }
 
+    /**
+     * Starts a PKCE recovery: the email carries a one-time code that only this
+     * device can exchange, so an intercepted link is useless on its own.
+     */
     suspend fun requestPasswordReset(email: String) {
         requireConfigured()
         val normalized = email.trim()
         require(normalized.isNotEmpty()) { "Enter your email address." }
         require(AuthValidation.isValidEmail(normalized)) { "Enter a valid email address." }
-        api.requestPasswordReset(normalized)
+        val verifier = randomUrlSafeToken(48)
+        val challenge = pkceChallengeS256(verifier)
+        val pending = PendingRecovery(normalized, verifier, now())
+        recoveryStore.save(pending)
+        try {
+            api.requestPasswordReset(normalized, recoveryRedirectUri, challenge)
+        } catch (error: Exception) {
+            recoveryStore.clear()
+            throw error
+        }
+    }
+
+    /** True when the browser round trip can finish inside the running app. */
+    val supportsInAppRecovery: Boolean get() = recoveryCallback != null
+
+    /**
+     * Desktop: waits for the loopback listener to receive the recovery code.
+     * Returns true when a new session is ready for [setNewPassword].
+     */
+    suspend fun awaitRecoveryCode(timeoutMillis: Long = 180_000): Boolean {
+        val source = recoveryCallback ?: return false
+        val code = source.awaitRecoveryCode(timeoutMillis) ?: return false
+        completePasswordReset(code)
+        return true
+    }
+
+    /** Android: finishes the recovery from the `revibe://auth-callback` deep link. */
+    suspend fun completePasswordReset(authorizationCode: String) {
+        requireConfigured()
+        val pending = recoveryStore.load()
+            ?: throw AuthException("Open the reset link from the newest email, then try again.", 0)
+        if (now() - pending.createdAt > RECOVERY_WINDOW_MS) {
+            recoveryStore.clear()
+            throw AuthException("That reset link has expired. Request a new one.", 0)
+        }
+        val recovered = api.exchangeOAuthCode(authorizationCode, pending.codeVerifier)
+        mutex.withLock {
+            session = recovered
+            persist(recovered)
+            _state.value = AccountState.SignedIn(recovered.user)
+        }
+    }
+
+    /** Sets the password on the recovered (or currently signed-in) session. */
+    suspend fun setNewPassword(password: String): AccountUser {
+        requireConfigured()
+        if (password.length < AuthValidation.MIN_PASSWORD_LENGTH) {
+            throw IllegalArgumentException("Use at least ${AuthValidation.MIN_PASSWORD_LENGTH} characters for your password.")
+        }
+        val current = validSession()
+        api.updatePassword(current, password)
+        recoveryStore.clear()
+        return current.user
+    }
+
+    suspend fun cancelPasswordReset() {
+        recoveryStore.clear()
     }
 
     suspend fun updateProfile(displayName: String, avatarUrl: String) {
@@ -231,5 +309,10 @@ class AuthManager(
 
     private suspend fun persist(value: StoredSession) {
         runCatching { sessionStore.save(value) }
+    }
+
+    private companion object {
+        /** Recovery links stay usable for this long before the app refuses them. */
+        const val RECOVERY_WINDOW_MS = 30 * 60 * 1000L
     }
 }

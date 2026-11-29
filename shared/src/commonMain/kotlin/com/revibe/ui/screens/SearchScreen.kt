@@ -41,7 +41,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.revibe.model.formatDuration
 import com.revibe.ui.AppViewModel
 import com.revibe.ui.components.Artwork
 import com.revibe.ui.components.Chip
@@ -50,7 +49,6 @@ import com.revibe.ui.components.MediaCard
 import com.revibe.ui.components.SectionHeader
 import com.revibe.ui.components.SkeletonBlock
 import com.revibe.ui.components.TrackRow
-import com.revibe.ui.components.TrackTableHeader
 import com.revibe.ui.components.gradientFor
 import com.revibe.ui.toMediaItem
 import com.revibe.ui.theme.RevibeColors

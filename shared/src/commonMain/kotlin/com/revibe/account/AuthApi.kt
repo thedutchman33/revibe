@@ -8,6 +8,7 @@ import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
@@ -29,6 +30,7 @@ class AuthApi(
     private val http: HttpClient,
     private val config: CloudConfig,
     private val now: () -> Long = { System.currentTimeMillis() },
+    private val clientInfo: String = "revibe-desktop",
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
 
@@ -75,11 +77,38 @@ class AuthApi(
             ?: throw AuthException("The cloud returned no session. Sign in again.", 401)
     }
 
-    suspend fun requestPasswordReset(email: String): Unit = guard {
+    /**
+     * Sends the recovery email. When a PKCE challenge is supplied, GoTrue puts a
+     * one-time code in the link instead of tokens, so the app finishes the flow
+     * with [exchangeOAuthCode] and never needs a hosted reset page.
+     */
+    suspend fun requestPasswordReset(
+        email: String,
+        redirectTo: String? = null,
+        codeChallenge: String? = null,
+    ): Unit = guard {
         val response = http.post(config.authUrl("/recover")) {
             cloudHeaders()
+            if (!redirectTo.isNullOrBlank()) parameter("redirect_to", redirectTo)
             contentType(ContentType.Application.Json)
-            setBody(EmailRequest(email))
+            setBody(
+                EmailRequest(
+                    email = email,
+                    code_challenge = codeChallenge,
+                    code_challenge_method = if (codeChallenge != null) "s256" else null,
+                ),
+            )
+        }
+        ensureSuccess(response)
+    }
+
+    /** Sets a new password on the signed-in session. */
+    suspend fun updatePassword(session: StoredSession, password: String): Unit = guard {
+        val response = http.put(config.authUrl("/user")) {
+            cloudHeaders()
+            bearerAuth(session.accessToken)
+            contentType(ContentType.Application.Json)
+            setBody(PasswordUpdate(password))
         }
         ensureSuccess(response)
     }
@@ -138,7 +167,7 @@ class AuthApi(
 
     private fun io.ktor.client.request.HttpRequestBuilder.cloudHeaders() {
         header("apikey", config.anonKey)
-        header("X-Client-Info", "revibe-desktop")
+        header("X-Client-Info", clientInfo)
     }
 
     private fun TokenResponse.toSession(): StoredSession? {
@@ -199,6 +228,9 @@ class AuthApi(
                     raw.contains("Email not confirmed", ignoreCase = true) -> "Confirm your email before signing in."
                     raw.contains("User already registered", ignoreCase = true) -> "An account with this email already exists."
                     raw.contains("Password should be", ignoreCase = true) -> raw
+                    raw.contains("different from the old password", ignoreCase = true) ->
+                        "Choose a password you have not used for this account."
+                    raw.contains("New password should be", ignoreCase = true) -> raw
                     raw.contains("code verifier", ignoreCase = true) -> "Google sign-in could not be verified. Try again."
                     raw.contains("flow state", ignoreCase = true) -> "Google sign-in expired. Try again."
                     else -> raw
@@ -212,7 +244,7 @@ class AuthApi(
     } catch (error: AuthException) {
         throw error
     } catch (error: Exception) {
-        throw AuthException("Could not reach the Revibe cloud. Check your connection and try again.", 0, error)
+        throw AuthException("Could not reach the ReVibe cloud. Check your connection and try again.", 0, error)
     }
 
     private fun kotlinx.serialization.json.JsonPrimitive.contentOrNullSafe(): String? =
@@ -221,7 +253,12 @@ class AuthApi(
     @Serializable private data class Credentials(val email: String, val password: String)
     @Serializable private data class PkceExchange(val auth_code: String, val code_verifier: String)
     @Serializable private data class RefreshRequest(val refresh_token: String)
-    @Serializable private data class EmailRequest(val email: String)
+    @Serializable private data class EmailRequest(
+        val email: String,
+        val code_challenge: String? = null,
+        val code_challenge_method: String? = null,
+    )
+    @Serializable private data class PasswordUpdate(val password: String)
     @Serializable private data class GoTrueError(
         val msg: String? = null,
         val error_description: String? = null,

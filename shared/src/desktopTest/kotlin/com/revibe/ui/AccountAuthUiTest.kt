@@ -55,7 +55,7 @@ class AccountAuthUiTest {
     fun `login is the default tab and sign up reveals the confirmation field`() = runComposeUiTest {
         setContent { AuthHarness() }
 
-        onNodeWithText("Log in to Revibe").assertIsDisplayed()
+        onNodeWithText("Log in to ReVibe").assertIsDisplayed()
         onNodeWithText("Continue with Google").assertIsDisplayed()
         onNodeWithText("OR USE EMAIL").assertIsDisplayed()
         onNodeWithText("Forgot password?").assertExists()
@@ -70,7 +70,7 @@ class AccountAuthUiTest {
         onNodeWithText("Forgot password?").assertDoesNotExist()
 
         onNodeWithText("Login").performScrollTo().performClick()
-        onNodeWithText("Log in to Revibe").assertExists()
+        onNodeWithText("Log in to ReVibe").assertExists()
         onNodeWithContentDescription("Confirm password").assertDoesNotExist()
     }
 
@@ -180,7 +180,7 @@ class AccountAuthUiTest {
         assertEquals(listOf("listener@revibe.app"), resetFor)
 
         onNodeWithContentDescription("Back to log in").performScrollTo().performClick()
-        onNodeWithText("Log in to Revibe").assertExists()
+        onNodeWithText("Log in to ReVibe").assertExists()
     }
 
     @Test

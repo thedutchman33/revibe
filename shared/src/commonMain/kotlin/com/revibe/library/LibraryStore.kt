@@ -44,6 +44,7 @@ interface LibraryStore : RecommendationCacheStore {
     suspend fun createPlaylist(name: String): Playlist
     suspend fun renamePlaylist(playlistId: String, name: String)
     suspend fun setPlaylistDescription(playlistId: String, description: String)
+    suspend fun setPlaylistCover(playlistId: String, coverUrl: String?)
     suspend fun deletePlaylist(playlistId: String)
     suspend fun playlistTracks(playlistId: String): List<Track>
     suspend fun playlistTrackEntries(playlistId: String): List<PlaylistTrackEntry>
@@ -53,6 +54,7 @@ interface LibraryStore : RecommendationCacheStore {
     suspend fun movePlaylistTrack(playlistId: String, fromIndex: Int, toIndex: Int)
     suspend fun recordPlaylistPlay(playlistId: String)
     suspend fun recentlyPlayedPlaylists(limit: Int): List<PlayedPlaylist>
+    suspend fun clearPlaylistPlay(playlistId: String)
 
     suspend fun recordPlay(track: Track)
     suspend fun recordSkip(track: Track, playedMs: Long)
@@ -61,6 +63,8 @@ interface LibraryStore : RecommendationCacheStore {
     suspend fun recentlyPlayed(limit: Int): List<Track>
     suspend fun recentlyPlayedIds(limit: Int): List<String>
     suspend fun recentHistory(limit: Int): List<PlayedTrack>
+    suspend fun removeTrackHistory(trackId: String)
+    suspend fun removeAlbumHistory(albumId: String)
     suspend fun userActivity(): UserActivitySnapshot
 
     /** Persisted, de-duplicated search terms. Newest first. */
@@ -73,11 +77,16 @@ interface LibraryStore : RecommendationCacheStore {
     suspend fun getSetting(key: String): String?
     suspend fun setSetting(key: String, value: String)
 
+    /** Reads a startup-sized settings snapshot in one database round trip. */
+    suspend fun getSettings(keys: List<String>): Map<String, String?> = keys.associateWith { getSetting(it) }
+
     suspend fun scanFolders(): List<String>
     suspend fun addScanFolder(path: String)
     suspend fun removeScanFolder(path: String)
 
     suspend fun localTracks(): List<Track>
+    /** Saved catalog rows whose duration was not known when they were added. */
+    suspend fun tracksMissingDuration(limit: Int = 100): List<Track> = emptyList()
     suspend fun localFileState(): Map<String, Long>
     suspend fun upsertLocalTracks(tracks: List<Track>, mtimes: Map<String, Long>)
     suspend fun removeLocalTracks(paths: List<String>)

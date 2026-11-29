@@ -21,17 +21,26 @@ import com.revibe.model.Artist
 import com.revibe.model.ArtistDetail
 import com.revibe.model.MusicSourceId
 import com.revibe.image.highResolutionArtworkUrl
+import com.revibe.model.SearchContinuations
+import com.revibe.model.SearchKind
+import com.revibe.model.SearchPage
+import com.revibe.model.SearchResults
 import com.revibe.model.Track
 import io.ktor.client.HttpClient
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -170,14 +179,202 @@ class YouTubeMusicSource(
         return officialItems(mixShelves).ifEmpty { officialItems(shelves) }.take(20)
     }
 
-    private suspend fun searchRendererItems(query: String, params: String): List<JsonObject> {
-        if (query.isBlank()) return emptyList()
-        val response = apiRequest("search") { client ->
-            client.search(YouTubeClient.WEB_REMIX, query, params = params)
+    /**
+     * YouTube Music's editorial "India's biggest hits" shelf. The signed-in home
+     * feed exposes it as a carousel; signed-out providers sometimes return a
+     * reduced home page, so fall back to the public YouTube Music editorial
+     * playlists shown in that shelf. Cards still use live provider metadata.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    override suspend fun officialIndiaHits(market: String): List<Album> {
+        val response = runCatching {
+            apiRequest("India's biggest hits") { client ->
+                client.browse(YouTubeClient.WEB_REMIX, "FEmusic_home")
+            }
+        }.getOrNull()
+        if (response != null) {
+            val root = parseJson(response)
+            val shelf = root.findAll("musicCarouselShelfRenderer").firstOrNull { shelf ->
+                val title = shelf.shelfHeaderTitle().orEmpty()
+                title.contains("india", ignoreCase = true) &&
+                    title.contains("biggest", ignoreCase = true) &&
+                    title.contains("hit", ignoreCase = true)
+            }
+            val cards = shelf?.findAll("musicTwoRowItemRenderer")
+                ?.mapNotNull { parsePlaylist(it) }
+                ?.distinctBy { it.id }
+                ?.take(14)
+                ?.toList()
+                .orEmpty()
+            if (cards.isNotEmpty()) return cards
+        }
+
+        val editorial = listOf(
+            "RDCLAK5uy_lfo22BK5u0gl3V2GBhU0HtYFizGf4XEZA" to "Hits of 2026 (So Far)",
+            "RDCLAK5uy_mypHeJ-B5f7-OgrxJcXeiHSotjIJ_UDhQ" to "Bollywood Romance Hitlist",
+            "RDCLAK5uy_krbBs7P2iEb30IODyVbiOXWyhZtAIX9Uk" to "Uncut Bollywood",
+            "RDCLAK5uy_n9Fbdw7e6ap-98_A-8JYBmPv64v-Uaq1g" to "Bollywood Hitlist",
+            "RDCLAK5uy_kjNBBWqyQ_Cy14B0P4xrcKgd39CRjXXKk" to "Bollywood Dance Hitlist",
+        )
+        val charts = runCatching { indiaChartCards() }.getOrDefault(emptyList())
+        val cards = coroutineScope {
+            editorial.map { (playlistId, title) ->
+                async { playlistCard(playlistId, title) }
+            }.awaitAll().filterNotNull()
+        }
+        return (charts + cards).distinctBy { it.id }.take(14)
+    }
+
+    /** Public India chart cards are a reliable signed-out fallback with playable items. */
+    private suspend fun indiaChartCards(): List<Album> {
+        val response = apiRequest("India charts") { client ->
+            client.browse(YouTubeClient.WEB_REMIX, "FEmusic_charts")
         }
         val root = parseJson(response)
-        val tabbed = root.obj("contents")?.obj("tabbedSearchResultsRenderer") ?: root
-        return tabbed.findAll("musicResponsiveListItemRenderer").toList()
+        return root.findAll("musicCarouselShelfRenderer")
+            .filter { shelf ->
+                val title = shelf.shelfHeaderTitle().orEmpty()
+                title.contains("chart", ignoreCase = true) || title.contains("india", ignoreCase = true)
+            }
+            .flatMap { shelf ->
+                shelf.findAll("musicTwoRowItemRenderer")
+                    .mapNotNull { renderer -> parsePlaylist(renderer) ?: parseAlbumCard(renderer) }
+                    .toList()
+            }
+            .distinctBy { it.id }
+            .take(8)
+            .toList()
+    }
+
+    /** Lightweight playlist header used for the provider's editorial cards. */
+    private suspend fun playlistCard(playlistId: String, fallbackTitle: String): Album? {
+        val root = runCatching {
+            val response = apiRequest("playlist card") { client ->
+                client.browse(YouTubeClient.WEB_REMIX, "VL$playlistId")
+            }
+            parseJson(response)
+        }.getOrNull() ?: return null
+        val header = findHeader(root)
+        val hasRows = root.findAll("musicResponsiveListItemRenderer").any()
+        if (header == null && !hasRows) return null
+        return Album(
+            id = "${idPrefix}playlist:$playlistId",
+            title = fallbackTitle,
+            artist = header?.artist?.takeIf { !it.contains("playlist", ignoreCase = true) }
+                ?: "YouTube Music",
+            artworkUrl = header?.artwork
+                ?: root.findAll("musicThumbnailRenderer").firstOrNull()?.thumbnailUrl()
+                ?: root.findAll("musicResponsiveListItemRenderer").firstOrNull()?.thumbnailUrl(),
+            trackCount = 0,
+            genre = "YouTube Music editorial",
+            source = MusicSourceId.YOUTUBE_MUSIC,
+            isPlaylist = true,
+        )
+    }
+
+    /**
+     * The initial search is fetched per tab so each tab keeps its own provider
+     * continuation token. That lets the Android list append the next page when
+     * the user reaches the bottom instead of stopping at the first response.
+     */
+    override suspend fun searchAll(query: String, market: String, limit: Int): SearchResults = coroutineScope {
+        if (query.isBlank()) return@coroutineScope SearchResults(query)
+        val songsPage = async { fetchSearchPage(query, SONG_PARAMS, continuation = null) }
+        val albumsPage = async { fetchSearchPage(query, ALBUM_PARAMS, continuation = null) }
+        val artistsPage = async { fetchSearchPage(query, ARTIST_PARAMS, continuation = null) }
+        val playlistsPage = async { fetchSearchPage(query, PLAYLIST_PARAMS, continuation = null) }
+        val songs = songsPage.await()
+        val albums = albumsPage.await()
+        val artists = artistsPage.await()
+        val playlists = playlistsPage.await()
+        return@coroutineScope SearchResults(
+            query = query,
+            tracks = songs.items.mapNotNull { parseSong(it) }.distinctBy { it.id }.take(limit),
+            albums = albums.items.mapNotNull { parseAlbum(it) }.distinctBy { it.id }
+                .take((limit * 2 / 3).coerceAtLeast(6)),
+            artists = artists.items.mapNotNull { parseArtist(it) }.distinctBy { it.id }
+                .take((limit / 3).coerceAtLeast(4)),
+            playlists = playlists.items.mapNotNull { parsePlaylist(it) }.distinctBy { it.id }
+                .take((limit / 3).coerceAtLeast(4)),
+            continuations = SearchContinuations(
+                songs = songs.continuation,
+                albums = albums.continuation,
+                artists = artists.continuation,
+                playlists = playlists.continuation,
+            ),
+        )
+    }
+
+    override suspend fun searchPage(
+        query: String,
+        market: String,
+        kind: SearchKind,
+        continuation: String,
+        limit: Int,
+    ): SearchPage {
+        val params = when (kind) {
+            SearchKind.SONGS -> SONG_PARAMS
+            SearchKind.ALBUMS -> ALBUM_PARAMS
+            SearchKind.ARTISTS -> ARTIST_PARAMS
+            SearchKind.PLAYLISTS -> PLAYLIST_PARAMS
+        }
+        val page = fetchSearchPage(query, params, continuation)
+        return when (kind) {
+            SearchKind.SONGS -> SearchPage(
+                kind = kind,
+                tracks = page.items.mapNotNull { parseSong(it) }.distinctBy { it.id }.take(limit),
+                next = page.continuation.takeIf { page.items.isNotEmpty() },
+            )
+            SearchKind.ALBUMS -> SearchPage(
+                kind = kind,
+                albums = page.items.mapNotNull { parseAlbum(it) }.distinctBy { it.id }.take(limit),
+                next = page.continuation.takeIf { page.items.isNotEmpty() },
+            )
+            SearchKind.ARTISTS -> SearchPage(
+                kind = kind,
+                artists = page.items.mapNotNull { parseArtist(it) }.distinctBy { it.id }.take(limit),
+                next = page.continuation.takeIf { page.items.isNotEmpty() },
+            )
+            SearchKind.PLAYLISTS -> SearchPage(
+                kind = kind,
+                playlists = page.items.mapNotNull { parsePlaylist(it) }.distinctBy { it.id }.take(limit),
+                next = page.continuation.takeIf { page.items.isNotEmpty() },
+            )
+        }
+    }
+
+    private data class RawSearchPage(val items: List<JsonObject>, val continuation: String?)
+
+    private suspend fun fetchSearchPage(
+        query: String,
+        params: String?,
+        continuation: String?,
+    ): RawSearchPage {
+        val response = apiRequest(if (continuation == null) "search" else "search continuation") { client ->
+            if (continuation == null) {
+                client.search(YouTubeClient.WEB_REMIX, query, params = params)
+            } else {
+                client.search(YouTubeClient.WEB_REMIX, query, continuation = continuation)
+            }
+        }
+        val root = parseJson(response)
+        val section = root.obj("continuationContents")?.obj("musicShelfContinuation")
+            ?: root.obj("contents")?.obj("tabbedSearchResultsRenderer")
+            ?: root
+        val items = section.findAll("musicResponsiveListItemRenderer").toList() +
+            section.findAll("musicTwoRowItemRenderer").toList()
+        val token = searchContinuationToken(root)
+        return RawSearchPage(items, token)
+    }
+
+    private fun searchContinuationToken(root: JsonObject): String? =
+        root.findAll("continuationCommand").firstNotNullOfOrNull { it.str("token") }
+            ?: root.findAll("nextContinuationData").firstNotNullOfOrNull { it.str("continuation") }
+            ?: root.findAll("reloadContinuationData").firstNotNullOfOrNull { it.str("continuation") }
+
+    private suspend fun searchRendererItems(query: String, params: String): List<JsonObject> {
+        if (query.isBlank()) return emptyList()
+        return fetchSearchPage(query, params, continuation = null).items
     }
 
     /**
@@ -235,7 +432,7 @@ class YouTubeMusicSource(
             .distinctBy { it.id }
             .take(limit)
             .toList()
-        val token = root.findAll("continuationCommand").firstNotNullOfOrNull { it.str("token") }
+        val token = searchContinuationToken(root)
         return tracks to token
     }
 
@@ -264,7 +461,7 @@ class YouTubeMusicSource(
         val artist = header?.artist ?: "Unknown artist"
         val artwork = header?.artwork
         val year = header?.year
-        val tracks = root.findAll("musicResponsiveListItemRenderer")
+        var tracks = root.findAll("musicResponsiveListItemRenderer")
             .mapNotNull { renderer ->
                 parseSong(
                     renderer = renderer,
@@ -272,10 +469,34 @@ class YouTubeMusicSource(
                     albumIdFallback = albumId,
                     artworkFallback = artwork,
                     artistFallback = artist,
+                    // Album track rows usually carry no thumbnail of their own. Use
+                    // each video's artwork instead of repeating the release cover
+                    // for every song.
+                    preferVideoArtwork = true,
                 )
             }
             .distinctBy { it.id }
             .toList()
+        // User playlists routinely omit row lengths. The provider's queue for the
+        // same playlist does include them, so one follow-up request fills them all.
+        if (tracks.any { it.durationMs <= 0 }) {
+            val seedVideoId = tracks.firstNotNullOfOrNull { videoIdOf(it) }
+            val queuePlaylistId = when {
+                isPlaylist -> rawId
+                else -> root.findAll("watchPlaylistEndpoint")
+                    .mapNotNull { endpoint -> endpoint.str("playlistId") }
+                    .firstOrNull { it.startsWith("OLAK5uy_") || it.startsWith("RD") }
+            }
+            if (seedVideoId != null && queuePlaylistId != null) {
+                val durations = playlistDurations(queuePlaylistId, seedVideoId)
+                if (durations.isNotEmpty()) {
+                    tracks = tracks.map { track ->
+                        if (track.durationMs > 0) track
+                        else track.copy(durationMs = durations[videoIdOf(track)] ?: 0)
+                    }
+                }
+            }
+        }
         val album = Album(
             id = albumId,
             title = title,
@@ -432,6 +653,93 @@ class YouTubeMusicSource(
     override suspend fun tracksForArtist(artistId: String, artistName: String, market: String, limit: Int): List<Track> =
         artist(artistId, market).topTracks.take(limit)
 
+    /**
+     * Fills lengths for tracks saved before their duration was known. Tracks that
+     * came from one playlist share a single queue request; anything left is looked
+     * up from the provider's video metadata, with bounded concurrency.
+     */
+    suspend fun durationsFor(tracks: List<Track>): Map<String, Long> {
+        val pending = tracks.filter { it.durationMs <= 0 && videoIdOf(it) != null }
+        if (pending.isEmpty()) return emptyMap()
+        val resolved = mutableMapOf<String, Long>()
+
+        pending.groupBy { track ->
+            track.albumId?.takeIf { it.startsWith("${idPrefix}playlist:") }
+                ?.removePrefix("${idPrefix}playlist:")
+        }.forEach { (playlistId, group) ->
+            if (playlistId.isNullOrBlank()) return@forEach
+            val seed = group.firstNotNullOfOrNull { videoIdOf(it) } ?: return@forEach
+            val durations = runCatching { playlistDurations(playlistId, seed) }.getOrDefault(emptyMap())
+            group.forEach { track ->
+                videoIdOf(track)?.let { videoId -> durations[videoId]?.let { resolved[track.id] = it } }
+            }
+        }
+
+        val remaining = pending.filter { it.id !in resolved }.take(MAX_DURATION_LOOKUPS)
+        if (remaining.isNotEmpty()) {
+            val permits = Semaphore(4)
+            val fetched = coroutineScope {
+                remaining.map { track ->
+                    async {
+                        permits.withPermit { track.id to videoDuration(videoIdOf(track).orEmpty()) }
+                    }
+                }.awaitAll()
+            }
+            fetched.forEach { (id, duration) -> if (duration > 0) resolved[id] = duration }
+        }
+        return resolved
+    }
+
+    private suspend fun playlistDurations(playlistId: String, seedVideoId: String): Map<String, Long> {
+        if (playlistId.isBlank() || seedVideoId.isBlank()) return emptyMap()
+        val response = runCatching {
+            apiRequest("playlist lengths") { client ->
+                client.next(YouTubeClient.WEB_REMIX, videoId = seedVideoId, playlistId = playlistId)
+            }
+        }.getOrNull() ?: return emptyMap()
+        val root = runCatching { parseJson(response) }.getOrNull() ?: return emptyMap()
+        return buildMap {
+            root.findAll("playlistPanelVideoRenderer").forEach { row ->
+                val videoId = row.str("videoId")
+                    ?: row.findAll("watchEndpoint").firstNotNullOfOrNull { it.str("videoId") }
+                    ?: return@forEach
+                val duration = durationFromRenderer(row)
+                if (duration > 0) put(videoId, duration)
+            }
+        }
+    }
+
+    private suspend fun videoDuration(videoId: String): Long {
+        if (videoId.isBlank()) return 0
+        val response = runCatching {
+            apiRequest("track length") { client -> client.player(YouTubeClient.WEB_REMIX, videoId) }
+        }.getOrNull() ?: return 0
+        val root = runCatching { parseJson(response) }.getOrNull() ?: return 0
+        val seconds = root.findAll("videoDetails").firstOrNull()?.str("lengthSeconds")?.toLongOrNull()
+            ?: return 0
+        return (seconds * 1000).coerceAtLeast(0)
+    }
+
+    private fun durationFromRenderer(renderer: JsonObject): Long {
+        renderer.str("lengthSeconds")?.toLongOrNull()?.takeIf { it > 0 }?.let { return it * 1000 }
+        renderer.findAll("lengthText").forEach { length ->
+            val text = length.str("simpleText")
+                ?: length.textRuns().joinToString("") { run -> run.str("text") ?: "" }
+                    .takeIf { it.isNotBlank() }
+            val duration = parseClock(text)
+            if (duration > 0) return duration
+        }
+        return renderer.fixedColumnTexts().firstNotNullOfOrNull { text ->
+            parseClock(text).takeIf { it > 0 }
+        } ?: 0
+    }
+
+    private fun videoIdOf(track: Track): String? {
+        val prefix = "${idPrefix}track:"
+        if (!track.id.startsWith(prefix)) return null
+        return track.id.removePrefix(prefix).takeIf { it.isNotBlank() }
+    }
+
     // --------------------------------------------------------------- playback
 
     /**
@@ -577,7 +885,7 @@ class YouTubeMusicSource(
             throw YouTubeSourceException(
                 YouTubeAvailability.UNSUPPORTED_TRANSPORT,
                 "The catalog only returned ${incompatible.mimeType ?: "an unknown format"} " +
-                    "(itag ${incompatible.itag}); no free audio-only stream Revibe can decode was available.",
+                    "(itag ${incompatible.itag}); no free audio-only stream ReVibe can decode was available.",
                 lastFailure,
             )
         }
@@ -791,6 +1099,7 @@ class YouTubeMusicSource(
         albumIdFallback: String? = null,
         artworkFallback: String? = null,
         artistFallback: String? = null,
+        preferVideoArtwork: Boolean = false,
     ): Track? {
         val title = renderer.flexRuns(0).firstOrNull()?.str("text")?.takeIf { it.isNotBlank() } ?: return null
         val videoId = renderer.findVideoId() ?: return null
@@ -808,10 +1117,11 @@ class YouTubeMusicSource(
         val albumId = albumRun?.browseId()?.let { "${idPrefix}album:$it" } ?: albumIdFallback
         val duration = runs.asReversed().firstNotNullOfOrNull { run ->
             parseClock(run.str("text")).takeIf { it > 0 }
-        } ?: renderer.fixedColumnTexts().firstNotNullOfOrNull { text ->
-            parseClock(text).takeIf { it > 0 }
-        } ?: 0L
-        val artwork = renderer.thumbnailUrl() ?: artworkFallback
+        } ?: durationFromRenderer(renderer)
+        val artwork = when {
+            preferVideoArtwork -> videoArtworkUrl(videoId) ?: renderer.thumbnailUrl() ?: artworkFallback
+            else -> renderer.thumbnailUrl() ?: artworkFallback
+        }
         val explicit = renderer.toString().contains("EXPLICIT", ignoreCase = true)
         return Track(
             id = "${idPrefix}track:$videoId",
@@ -848,14 +1158,12 @@ class YouTubeMusicSource(
                 .takeIf { it.isNotBlank() }
             ?: "Unknown artist"
         val albumRun = byline.firstOrNull { it.browsePageType() == "MUSIC_PAGE_TYPE_ALBUM" }
-        val lengthText = renderer.obj("lengthText")?.str("simpleText")
-            ?: renderer.findAll("lengthText").firstNotNullOfOrNull { it.str("simpleText") }
         return Track(
             id = "${idPrefix}track:$videoId",
             title = title,
             artist = artist,
             album = albumRun?.str("text") ?: title,
-            durationMs = parseClock(lengthText),
+            durationMs = durationFromRenderer(renderer),
             artworkUrl = renderer.thumbnailUrl(),
             streamUrl = null,
             source = MusicSourceId.YOUTUBE_MUSIC,
@@ -1058,6 +1366,10 @@ class YouTubeMusicSource(
         obj("navigationEndpoint")?.obj("watchEndpoint")?.str("videoId")
             ?: findAll("watchEndpoint").firstNotNullOfOrNull { it.str("videoId") }
 
+    /** YouTube serves a video's own poster at a predictable URL. */
+    private fun videoArtworkUrl(videoId: String): String? =
+        videoId.takeIf { it.isNotBlank() }?.let { "https://i.ytimg.com/vi/$it/maxresdefault.jpg" }
+
     private fun JsonObject.thumbnailUrl(): String? {
         val thumbnail = obj("thumbnail")
         val thumbnailRenderer = obj("thumbnailRenderer")
@@ -1100,6 +1412,7 @@ class YouTubeMusicSource(
 
     companion object {
         private const val MAX_STREAM_CACHE = 64
+        private const val MAX_DURATION_LOOKUPS = 60
         private const val STREAM_EXPIRY_SAFETY_MS = 30_000L
         private const val DEFAULT_STREAM_TTL_MS = 10L * 60L * 1_000L
         private val HEADER_TYPE_WORDS = setOf("album", "single", "ep", "playlist", "song", "video")
@@ -1168,5 +1481,3 @@ fun isProgressiveAacCompatible(
     }
     return false
 }
-
-fun formatAvailability(status: YouTubeAvailability): String = status.label

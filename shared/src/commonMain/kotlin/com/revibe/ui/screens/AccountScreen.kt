@@ -157,6 +157,11 @@ fun AccountScreen(vm: AppViewModel) {
 @Composable
 fun AccountAuthModal(vm: AppViewModel) {
     val state by vm.accountState.collectAsState()
+    // A verified recovery link takes priority over the login form.
+    if (vm.passwordResetReady) {
+        PasswordResetModal(vm)
+        return
+    }
     LaunchedEffect(state) {
         if (state is AccountState.SignedIn || state is AccountState.AwaitingConfirmation) {
             vm.showAuthModal = false
@@ -378,7 +383,7 @@ internal fun AuthCardContent(
         Spacer(Modifier.height(22.dp))
         Text(
             when (mode) {
-                AuthMode.LogIn -> "Log in to Revibe"
+                AuthMode.LogIn -> "Log in to ReVibe"
                 AuthMode.SignUp -> "Create your account"
                 AuthMode.ForgotPassword -> "Reset your password"
             },
@@ -390,7 +395,7 @@ internal fun AuthCardContent(
             when (mode) {
                 AuthMode.LogIn -> "Welcome back. Your playlists, likes and listening history stay in step across devices."
                 AuthMode.SignUp -> "One account for your playlists, likes, follows and listening history."
-                AuthMode.ForgotPassword -> "Enter the email for your Revibe account and we'll send you a link to reset your password."
+                AuthMode.ForgotPassword -> "Enter the email for your ReVibe account and we'll send you a link to reset your password."
             },
             style = RevibeType.caption,
             color = RevibeColors.TextSecondary,
@@ -770,7 +775,7 @@ private fun SetupNotice(reason: String) {
         }
         Text(reason, style = RevibeType.caption, color = RevibeColors.TextSecondary)
         Text(
-            "Set REVIBE_SUPABASE_URL and REVIBE_SUPABASE_ANON_KEY, enable the Google provider in Supabase, then restart Revibe.",
+            "Set REVIBE_SUPABASE_URL and REVIBE_SUPABASE_ANON_KEY, enable the Google provider in Supabase, then restart ReVibe.",
             style = RevibeType.caption,
             color = RevibeColors.TextTertiary,
         )
@@ -1120,4 +1125,89 @@ private fun syncColor(phase: SyncPhase): Color = when (phase) {
     SyncPhase.OFFLINE -> RevibeColors.TextSecondary
     SyncPhase.ERROR -> RevibeColors.Danger
     else -> RevibeColors.TextTertiary
+}
+
+/**
+ * Desktop password recovery. The link in the inbox points at the loopback
+ * listener, so the app can verify it and ask for the new password here instead
+ * of relying on a hosted reset page.
+ */
+@Composable
+private fun PasswordResetModal(vm: AppViewModel) {
+    var password by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf("") }
+    var reveal by remember { mutableStateOf(false) }
+    var localError by remember { mutableStateOf<String?>(null) }
+
+    Modal(onDismiss = { if (!vm.passwordResetBusy) vm.cancelPasswordReset() }) {
+        Column(Modifier.fillMaxWidth()) {
+            Text(
+                "Choose a new password",
+                style = RevibeType.heading.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold),
+                color = RevibeColors.TextPrimary,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Your reset link is verified. Pick a password with at least ${AuthValidation.MIN_PASSWORD_LENGTH} characters.",
+                style = RevibeType.caption,
+                color = RevibeColors.TextSecondary,
+            )
+            Spacer(Modifier.height(18.dp))
+            AuthField(
+                label = "New password",
+                value = password,
+                onValueChange = { password = it; localError = null },
+                placeholder = "Your new password",
+                isPassword = true,
+                visible = reveal,
+                visibilityLabel = "new password",
+                onToggleVisibility = { reveal = !reveal },
+                enabled = !vm.passwordResetBusy,
+                imeAction = ImeAction.Next,
+            )
+            Spacer(Modifier.height(12.dp))
+            AuthField(
+                label = "Confirm new password",
+                value = confirmation,
+                onValueChange = { confirmation = it; localError = null },
+                placeholder = "Repeat the new password",
+                isPassword = true,
+                visible = reveal,
+                visibilityLabel = "confirmation",
+                onToggleVisibility = { reveal = !reveal },
+                enabled = !vm.passwordResetBusy,
+                imeAction = ImeAction.Done,
+            )
+            val message = localError ?: vm.authError
+            if (message != null) {
+                Spacer(Modifier.height(12.dp))
+                MessageBanner(message, isError = true)
+            }
+            Spacer(Modifier.height(18.dp))
+            RevibeButton(
+                "Update password",
+                onClick = {
+                    val result = AuthValidation.validateSignUp("user@revibe.app", password, confirmation)
+                    val problem = result.password ?: result.confirmation
+                    localError = problem
+                    if (problem == null) {
+                        vm.clearAccountMessages()
+                        vm.setNewPassword(password, confirmation)
+                    }
+                },
+                enabled = !vm.passwordResetBusy,
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Cancel",
+                style = RevibeType.label.copy(fontWeight = FontWeight.SemiBold),
+                color = RevibeColors.TextSecondary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable(enabled = !vm.passwordResetBusy) { vm.cancelPasswordReset() }
+                    .pointerHoverIcon(if (vm.passwordResetBusy) PointerIcon.Default else PointerIcon.Hand)
+                    .padding(vertical = 4.dp, horizontal = 2.dp),
+            )
+        }
+    }
 }

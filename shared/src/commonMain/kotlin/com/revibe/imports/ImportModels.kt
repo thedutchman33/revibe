@@ -2,11 +2,6 @@ package com.revibe.imports
 
 import com.revibe.model.Track
 
-enum class ImportSource(val label: String) {
-    TUNE_MYMUSIC_FILE("Exported playlist file"),
-    SPOTIFY_ACCOUNT("Spotify account data"),
-}
-
 enum class MatchStatus(val label: String) {
     MATCHED("Matched"),
     NEEDS_REVIEW("Needs review"),

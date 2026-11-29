@@ -21,10 +21,11 @@ object PlaylistRecency {
         val rank = played.mapIndexed { index, item -> item.playlist.id to index }.toMap()
         return playlists
             .map { playlist ->
-                byId[playlist.id] ?: PlayedPlaylist(
+                val latest = byId[playlist.id]
+                PlayedPlaylist(
                     playlist = playlist,
-                    artworkUrl = playlist.artworkUrl,
-                    playedAt = playlist.createdAt,
+                    artworkUrl = latest?.artworkUrl ?: playlist.artworkUrl,
+                    playedAt = latest?.playedAt ?: playlist.createdAt,
                 )
             }
             .sortedBy { item -> rank[item.playlist.id] ?: Int.MAX_VALUE }

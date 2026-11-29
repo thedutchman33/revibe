@@ -37,6 +37,8 @@ import kotlinx.serialization.serializer
 class CloudSyncApi(
     private val http: HttpClient,
     private val config: CloudConfig,
+    /** Reported to the backend so device rows and logs identify the platform. */
+    private val clientInfo: String = "revibe-desktop",
 ) {
     private val readJson = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
     private val writeJson = Json { ignoreUnknownKeys = true; explicitNulls = true }
@@ -333,7 +335,7 @@ class CloudSyncApi(
     private fun HttpRequestBuilder.cloud(session: StoredSession) {
         header("apikey", config.anonKey)
         bearerAuth(session.accessToken)
-        header("X-Client-Info", "revibe-desktop")
+        header("X-Client-Info", clientInfo)
         contentType(ContentType.Application.Json)
         header("Prefer", "resolution=merge-duplicates,return=minimal")
         header(HttpHeaders.Accept, ContentType.Application.Json.toString())
@@ -346,7 +348,7 @@ class CloudSyncApi(
         val message = when (response.status) {
             HttpStatusCode.Unauthorized -> "Your session expired. Sign in again."
             HttpStatusCode.Forbidden -> "This account is not allowed to change that data."
-            HttpStatusCode.TooManyRequests -> "The cloud is busy. Revibe will retry shortly."
+            HttpStatusCode.TooManyRequests -> "The cloud is busy. ReVibe will retry shortly."
             else -> parsed?.message?.takeIf { it.isNotBlank() }
                 ?: "Cloud sync failed (${response.status.value})."
         }

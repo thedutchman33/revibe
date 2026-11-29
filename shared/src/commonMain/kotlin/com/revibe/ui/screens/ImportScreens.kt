@@ -1,7 +1,6 @@
 package com.revibe.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,7 +43,6 @@ import androidx.compose.ui.unit.sp
 import com.revibe.imports.ImportProgress
 import com.revibe.imports.ImportSummary
 import com.revibe.imports.MatchStatus
-import com.revibe.imports.SpotifyMatchedArchive
 import com.revibe.ui.AppViewModel
 import com.revibe.ui.components.Artwork
 import com.revibe.ui.components.ButtonKind
@@ -74,7 +72,7 @@ fun PlaylistImportScreen(vm: AppViewModel) {
         item {
             ImportHeader(
                 title = "Import playlist",
-                subtitle = "Move a Spotify playlist into Revibe. Revibe is the destination.",
+                subtitle = "Move a Spotify playlist into ReVibe. ReVibe is the destination.",
                 onBack = vm::leaveImportScreens,
             )
         }
@@ -176,7 +174,7 @@ fun PlaylistImportScreen(vm: AppViewModel) {
                     ImportProgressLine(vm.playlistImportProgress.stage, vm.playlistImportProgress.current, vm.playlistImportProgress.total)
                     vm.playlistImportError?.let { ImportError(it) }
                     RevibeButton(
-                        text = "Add playlist to Revibe",
+                        text = "Add playlist to ReVibe",
                         onClick = vm::confirmPlaylistImport,
                         enabled = !vm.playlistImportBusy && preview.selectedCount > 0,
                         icon = Icons.Rounded.FileUpload,
@@ -212,7 +210,7 @@ internal fun PlaylistImportGuide(
 ) {
     ImportCard("Move a playlist from Spotify") {
         Text(
-            "TuneMyMusic moves the playlist out of Spotify. Revibe then reads that file and matches every track against the InnerTubeX catalog — no TuneMyMusic destination has to be chosen.",
+            "TuneMyMusic moves the playlist out of Spotify. ReVibe then reads that file and matches every track against the InnerTubeX catalog — no TuneMyMusic destination has to be chosen.",
             style = RevibeType.caption,
             color = RevibeColors.TextSecondary,
         )
@@ -274,14 +272,14 @@ internal fun PlaylistImportGuide(
             GuideStep("1", "Open TuneMyMusic", "Use the button above. It opens in your normal browser.")
             GuideStep("2", "Copy and paste the Spotify playlist URL", "Paste it into TuneMyMusic, or connect Spotify there if the playlist is private.")
             GuideStep("3", "Load playlist", "Wait for TuneMyMusic to show the playlist and its tracks.")
-            GuideStep("4", "Choose Destination", "Revibe is not a TuneMyMusic destination, so pick Export to file instead of a streaming service.")
+            GuideStep("4", "Choose Destination", "ReVibe is not a TuneMyMusic destination, so pick Export to file instead of a streaming service.")
             GuideStep("5", "Export to file", "Choose CSV. Keep the downloaded file in your Downloads folder.")
-            GuideStep("6", "Return to Revibe", "The playlist is added here, not on another service.")
+            GuideStep("6", "Return to ReVibe", "The playlist is added here, not on another service.")
             GuideStep("7", "Import the downloaded CSV", "Pick the file you just downloaded and review the matches.")
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            "Supported formats: CSV, TXT/TSV, M3U, M3U8 and XSPF/XML. Files are parsed locally. Revibe never imports anything from Downloads on its own — you always choose the exact file. A Spotify URI is never treated as a playable video id.",
+            "Supported formats: CSV, TXT/TSV, M3U, M3U8 and XSPF/XML. Files are parsed locally. ReVibe never imports anything from Downloads on its own — you always choose the exact file. A Spotify URI is never treated as a playable video id.",
             style = RevibeType.caption,
             color = RevibeColors.TextTertiary,
         )
@@ -412,7 +410,7 @@ fun SpotifyImportScreen(vm: AppViewModel) {
             item {
                 ImportCard("What stays local") {
                     Text(
-                        "Revibe reads only music-related files in the archive. Payment details, addresses, phone numbers, IP addresses, technical logs, precise location, messages and support correspondence are ignored. The ZIP is never uploaded. Only selected music records are added locally and, when signed in, synchronized through the existing account sync.",
+                        "ReVibe reads only music-related files in the archive. Payment details, addresses, phone numbers, IP addresses, technical logs, precise location, messages and support correspondence are ignored. The ZIP is never uploaded. Only selected music records are added locally and, when signed in, synchronized through the existing account sync.",
                         style = RevibeType.caption,
                         color = RevibeColors.TextSecondary,
                     )

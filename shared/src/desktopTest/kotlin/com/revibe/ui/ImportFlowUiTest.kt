@@ -51,7 +51,7 @@ class ImportFlowUiTest {
         onNodeWithText("Load playlist").assertExists()
         onNodeWithText("Choose Destination").assertExists()
         onNodeWithText("Export to file").assertExists()
-        onNodeWithText("Return to Revibe").assertExists()
+        onNodeWithText("Return to ReVibe").assertExists()
         onNodeWithText("Import the downloaded CSV").assertExists()
 
         onNodeWithText("Import downloaded playlist").performScrollTo().performClick()

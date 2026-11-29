@@ -23,6 +23,9 @@ object RecentAlbums {
         return history
             .mapNotNull { played ->
                 val albumId = played.track.albumId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                // Playlist and mix IDs are exposed as a track's album. They belong
+                // in Recently played as playlists, never as invented albums.
+                if (albumId.startsWith("ytm:playlist:")) return@mapNotNull null
                 if (played.track.album.isBlank()) return@mapNotNull null
                 albumId to played
             }

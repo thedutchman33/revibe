@@ -1,8 +1,6 @@
 package com.revibe.ui.screens
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,7 +17,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,14 +26,12 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
@@ -56,9 +50,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revibe.library.PlaylistRecency
 import com.revibe.library.RecentAlbums
+import com.revibe.library.RecentPlaylists
 import com.revibe.model.Track
 import com.revibe.personalization.HomepageSectionKind
-import com.revibe.personalization.UserMaturity
 import com.revibe.ui.AppViewModel
 import com.revibe.ui.HomeCategory
 import com.revibe.ui.MediaItem
@@ -87,6 +81,9 @@ fun HomeScreen(vm: AppViewModel) {
     val recentAlbums = remember(vm.recentHistory) { RecentAlbums.from(vm.recentHistory) }
     val playlistRecents = remember(vm.playlists, vm.recentlyPlayedPlaylists) {
         PlaylistRecency.order(vm.playlists, vm.recentlyPlayedPlaylists)
+    }
+    val recentPlaylists = remember(vm.playlists, vm.recentlyPlayedPlaylists, vm.recentHistory) {
+        RecentPlaylists.from(vm.playlists, vm.recentlyPlayedPlaylists, vm.recentHistory)
     }
     val libraryPlaylistCards = remember(
         vm.playlists,
@@ -133,9 +130,9 @@ fun HomeScreen(vm: AppViewModel) {
         vm.likedIds,
         vm.likedTracks,
         playlistRecents,
+        recentPlaylists,
         recentAlbums,
     ) {
-        val playedPlaylistIds = vm.recentlyPlayedPlaylists.map { it.playlist.id }.toSet()
         val songs = if (vm.recentHistory.isNotEmpty()) {
             vm.recentHistory.map { it.track to it.playedAt }
         } else {
@@ -187,12 +184,12 @@ fun HomeScreen(vm: AppViewModel) {
                     ),
                 )
             }
-            playlistRecents.take(8).forEach { played ->
+            recentPlaylists.take(8).forEach { played ->
                 val playlist = played.playlist
                 add(
                     RecentRowEntry(
                         key = "playlist:${playlist.id}",
-                        playedAt = if (playlist.id in playedPlaylistIds) played.playedAt else 0L,
+                        playedAt = played.playedAt,
                         item = MediaItem(
                             id = "playlist:${playlist.id}",
                             title = playlist.name,
@@ -296,10 +293,12 @@ fun HomeScreen(vm: AppViewModel) {
                                                 contentPadding = PaddingValues(end = 24.dp),
                                             ) {
                                                 items(recentRow, key = { it.key }) { entry ->
-                                                    MediaCard(
+                                                    ResolvedMediaCard(
+                                                        vm = vm,
                                                         item = entry.item,
                                                         onOpen = { openRecent(vm, entry) },
                                                         onPlay = { playRecent(vm, entry) },
+                                                        onRemove = recentRemoveAction(vm, entry),
                                                     )
                                                 }
                                             }
@@ -308,35 +307,13 @@ fun HomeScreen(vm: AppViewModel) {
                                 }
                             }
 
-                            HomepageSectionKind.MADE_FOR_YOU -> {
-                                val shelf = vm.personalShelves.firstOrNull { it.id == "made-for-you" }
-                                if (shelf != null) {
-                                    item("made-for-you") {
+                            HomepageSectionKind.INDIA_HITS -> {
+                                vm.indiaHits?.let { shelf ->
+                                    item("india-biggest-hits") {
                                         PersonalShelf(
                                             vm = vm,
                                             shelf = shelf,
-                                            eyebrow = "Made For",
-                                            onShowAll = {
-                                                val tracks = shelf.items.mapNotNull { it.track }
-                                                showAll = HomeShowAll(
-                                                    title = shelf.title,
-                                                    subtitle = shelf.subtitle,
-                                                    cards = shelf.items.map { item ->
-                                                        ShowAllCard(
-                                                            key = "shelf:${shelf.id}:${item.id}",
-                                                            item = item,
-                                                            onOpen = {
-                                                                showAll = null
-                                                                openShelfItem(vm, item, tracks, shelf.title)
-                                                            },
-                                                            onPlay = {
-                                                                showAll = null
-                                                                playShelfItem(vm, item, tracks, shelf.title)
-                                                            },
-                                                        )
-                                                    },
-                                                )
-                                            },
+                                            eyebrow = "Music that's hot and happening",
                                         )
                                     }
                                 }
@@ -397,7 +374,7 @@ fun HomeScreen(vm: AppViewModel) {
             }
         }
         showAll?.let { page ->
-            HomeShowAllPage(page, onClose = { showAll = null })
+            HomeShowAllPage(page, vm, onClose = { showAll = null })
         }
     }
 }
@@ -416,7 +393,7 @@ private data class HomeShowAll(
 )
 
 @Composable
-private fun HomeShowAllPage(page: HomeShowAll, onClose: () -> Unit) {
+private fun HomeShowAllPage(page: HomeShowAll, vm: AppViewModel, onClose: () -> Unit) {
     Column(Modifier.fillMaxSize().background(RevibeColors.Surface)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 8.dp, end = 24.dp, top = 10.dp),
@@ -460,7 +437,8 @@ private fun HomeShowAllPage(page: HomeShowAll, onClose: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             gridItems(page.cards, key = { it.key }) { card ->
-                MediaCard(
+                ResolvedMediaCard(
+                    vm = vm,
                     item = card.item,
                     onOpen = card.onOpen,
                     onPlay = card.onPlay,
@@ -469,6 +447,31 @@ private fun HomeShowAllPage(page: HomeShowAll, onClose: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun ResolvedMediaCard(
+    vm: AppViewModel,
+    item: MediaItem,
+    onOpen: () -> Unit,
+    onPlay: (() -> Unit)?,
+    onRemove: (() -> Unit)? = null,
+    cardWidth: Int = 132,
+) {
+    // History only records the played track's thumbnail. Resolve the release
+    // cover for every album card so it matches the album detail page.
+    val albumId = item.album?.id
+    LaunchedEffect(albumId) {
+        albumId?.let(vm::ensureAlbumArtwork)
+    }
+    val resolvedArtwork = albumId?.let(vm::albumArtwork)
+    MediaCard(
+        item = if (resolvedArtwork != null) item.copy(imageUrl = resolvedArtwork) else item,
+        onOpen = onOpen,
+        onPlay = onPlay,
+        onRemove = onRemove,
+        cardWidth = cardWidth,
+    )
 }
 
 private data class LibraryPlaylistCard(
@@ -552,7 +555,7 @@ private data class RecentRowEntry(
 private fun openRecent(vm: AppViewModel, entry: RecentRowEntry) {
     when (entry.kind) {
         RecentKind.SONG -> entry.item.track?.let {
-            vm.play(it, vm.recentHistory.map { played -> played.track }.ifEmpty { vm.recentTracks }, "Recently played")
+            vm.playRecentFromSearch(it)
         }
         RecentKind.PLAYLIST -> entry.playlistId?.let(vm::openPlaylist)
         RecentKind.ALBUM -> entry.item.album?.let(vm::openAlbum)
@@ -563,12 +566,19 @@ private fun openRecent(vm: AppViewModel, entry: RecentRowEntry) {
 private fun playRecent(vm: AppViewModel, entry: RecentRowEntry) {
     when (entry.kind) {
         RecentKind.SONG -> entry.item.track?.let {
-            vm.play(it, vm.recentHistory.map { played -> played.track }.ifEmpty { vm.recentTracks }, "Recently played")
+            vm.playRecentFromSearch(it)
         }
         RecentKind.PLAYLIST -> entry.playlistId?.let(vm::playPlaylistById)
         RecentKind.ALBUM -> entry.item.album?.let { vm.playAlbumById(it.id) }
         RecentKind.LIKED -> vm.playLiked()
     }
+}
+
+private fun recentRemoveAction(vm: AppViewModel, entry: RecentRowEntry): (() -> Unit)? = when (entry.kind) {
+    RecentKind.SONG -> entry.item.track?.let { track -> { vm.removeRecentSong(track.id) } }
+    RecentKind.ALBUM -> entry.item.album?.let { album -> { vm.removeRecentAlbum(album.id) } }
+    RecentKind.PLAYLIST -> entry.playlistId?.let { playlistId -> { vm.removeRecentPlaylist(playlistId) } }
+    RecentKind.LIKED -> null
 }
 
 @Composable
