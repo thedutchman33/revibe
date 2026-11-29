@@ -278,6 +278,9 @@ jobs:
           REVIBE_SUPABASE_URL: ${{ secrets.REVIBE_SUPABASE_URL }}
           REVIBE_SUPABASE_ANON_KEY: ${{ secrets.REVIBE_SUPABASE_ANON_KEY }}
         run: |
+          if (-not $env:REVIBE_SUPABASE_URL -or -not $env:REVIBE_SUPABASE_ANON_KEY) {
+            throw "Add the REVIBE_SUPABASE_URL and REVIBE_SUPABASE_ANON_KEY repository secrets; the installer would otherwise ship in local mode."
+          }
           $manifest = "https://github.com/${{ github.repository }}/releases/latest/download/update-manifest.json"
           & .\tools\build-windows-installer.ps1 `
             -Version $env:VERSION `
@@ -358,6 +361,10 @@ jobs:
           REVIBE_SUPABASE_ANON_KEY: ${{ secrets.REVIBE_SUPABASE_ANON_KEY }}
         run: |
           set -euo pipefail
+          if [ -z "$REVIBE_SUPABASE_URL" ] || [ -z "$REVIBE_SUPABASE_ANON_KEY" ]; then
+            echo "::error::Add the REVIBE_SUPABASE_URL and REVIBE_SUPABASE_ANON_KEY repository secrets; the APK would otherwise ship in local mode."
+            exit 1
+          fi
           ./gradlew :androidApp:assembleRelease -PrevibeVersion="$VERSION" --no-daemon
           apk="androidApp/build/outputs/apk/release/androidApp-release.apk"
           test -f "$apk"
