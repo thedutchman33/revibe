@@ -29,13 +29,16 @@ import com.revibe.playback.DefaultTrackStreamResolver
 import com.revibe.playback.PlaybackSessionRepository
 import com.revibe.playback.PlayerController
 import com.revibe.platform.AndroidFolderPicker
-import com.revibe.platform.AndroidImportFilePicker
 import com.revibe.provider.ArtworkResolver
 import com.revibe.provider.DeezerArtworkProvider
 import com.revibe.provider.MusicBrainzArtworkProvider
 import com.revibe.recommendation.AutoplayService
 import com.revibe.recommendation.InnerTubeNativeQueueProvider
 import com.revibe.settings.SettingsRepository
+import com.revibe.spotify.SpotifyClient
+import com.revibe.spotify.SpotifyConfig
+import com.revibe.spotify.SpotifyImportManager
+import com.revibe.spotify.SpotifyLinkImporter
 import com.revibe.sync.CloudSyncApi
 import com.revibe.sync.SyncEngine
 import com.revibe.update.createAndroidUpdateService
@@ -121,6 +124,12 @@ fun createAndroidRevibe(context: Context, appVersion: String): AndroidRevibe {
         knowledge = WikipediaArtistKnowledge(http),
     )
     val imports = ImportRepository(catalog = catalog, library = library, store = store)
+    val spotify = SpotifyImportManager(
+        clientFactory = { SpotifyClient.create(SpotifyConfig(engineFactory = OkHttp)) },
+        loadStoredSession = { store.getSetting("spotifySession") },
+        saveStoredSession = { store.setSetting("spotifySession", it) },
+    )
+    val spotifyLink = SpotifyLinkImporter(http)
     val autoplay = AutoplayService(
         provider = InnerTubeNativeQueueProvider(
             youtube = youtube,
@@ -209,8 +218,10 @@ fun createAndroidRevibe(context: Context, appVersion: String): AndroidRevibe {
         updates = updates,
         local = local,
         folderPicker = AndroidFolderPicker(),
-        importFilePicker = AndroidImportFilePicker(),
         imports = imports,
+        spotify = spotify,
+        spotifyLink = spotifyLink,
+        spotifyBrowserLogin = null,
         io = io,
         appScope = appScope,
         platformName = platformName,

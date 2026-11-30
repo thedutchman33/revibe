@@ -1,50 +1,294 @@
-# Revibe
+<p align="center">
+  <img src="docs/images/logo.png" width="88" alt="Revibe app icon">
+</p>
 
-**Your music. Your vibe.**
+<h1 align="center">Revibe</h1>
 
-Revibe is an independent, Windows-first music application built with Kotlin Multiplatform and
-Compose Multiplatform. YouTube Music is the catalog, playback and queue authority through
-**InnerTubeX v0.13.1**, and your own files play through the bundled **FFmpeg** engine with native
-Windows audio output.
+<p align="center">
+  <b>Your music. Your vibe.</b><br>
+  A native YouTube Music player for Windows, with an Android companion — built on one Kotlin Multiplatform core.
+</p>
 
-This is a working application, not a mockup. See [Status](#status) for verified behaviour and exact
-limitations.
+<p align="center">
+  <a href="https://reelhouse1.vercel.app/revibe"><b>Project website → reelhouse1.vercel.app/revibe</b></a>
+</p>
 
----
+<p align="center">
+  <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%2F11-0b6bcb?style=for-the-badge&logo=windows11&logoColor=white">
+  <img alt="Android" src="https://img.shields.io/badge/Android-15-2f9e44?style=for-the-badge&logo=android&logoColor=white">
+  <img alt="Kotlin Multiplatform" src="https://img.shields.io/badge/Kotlin-Multiplatform-7f52ff?style=for-the-badge&logo=kotlin&logoColor=white">
+  <img alt="Compose" src="https://img.shields.io/badge/Compose-Multiplatform-4285f4?style=for-the-badge&logo=jetpackcompose&logoColor=white">
+  <img alt="GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-9be15d?style=for-the-badge">
+</p>
 
-## Run it
+<p align="center">
+  <a href="https://github.com/thedutchman33/revibe/releases/latest">
+    <img alt="Download the Windows installer" src="https://img.shields.io/badge/Download-Windows%20installer-9be15d?style=for-the-badge&logo=windows11&logoColor=07100a">
+  </a>
+  <a href="https://github.com/thedutchman33/revibe/actions/workflows/release.yml">
+    <img alt="Release workflow" src="https://github.com/thedutchman33/revibe/actions/workflows/release.yml/badge.svg">
+  </a>
+  <a href="https://reelhouse1.vercel.app/revibe">
+    <img alt="Revibe website" src="https://img.shields.io/badge/Website-reelhouse1.vercel.app%2Frevibe-0b0f0c?style=for-the-badge&logo=vercel&logoColor=white">
+  </a>
+</p>
 
-Requirements: Windows 10/11, JDK 21+ (this machine uses JDK 23), and a network connection. Playback
-uses **FFmpeg 8.1.2 through JavaCV 1.5.14** and Java Sound; the Windows x64 native libraries ship in
-the app. No VLC, external `ffmpeg.exe`, GStreamer or JavaFX install is needed. JavaCPP extracts the
-natives to `%USERPROFILE%\.javacpp\cache` on first use, so the first launch is slightly slower.
+<p align="center">
+  <img src="docs/images/hero.jpg" alt="Revibe running on Windows and Android" width="100%">
+</p>
+
+> **Revibe is a working application, not a mockup.** The Windows app has been installed, driven through real playback, upgraded from the previous release, and tested against a clean Windows runner. The Android companion has been exercised on a realme RMX3660. The limits are documented rather than hidden.
+>
+> See the public landing page linked above for the product overview. This README and the docs in this repository remain the source of truth for the code in this branch.
+
+<p align="center">
+  <a href="https://reelhouse1.vercel.app/revibe"><b>Website</b></a> ·
+  <a href="#a-look-inside">Screenshots</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#the-playback-workflow">Playback</a> ·
+  <a href="#the-import-workflow">Imports</a> ·
+  <a href="#from-commit-to-release">Release pipeline</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#honest-status">Status</a>
+</p>
+
+## Why Revibe
+
+- **Real catalog, real audio.** Search, browse and play YouTube Music through InnerTubeX. No preview-only catalog and no fake progress bars.
+- **Two native shells, one core.** Windows uses Compose Desktop with FFmpeg + Java Sound. Android uses Compose + Media3/ExoPlayer. Queue, library, lyrics, imports, recommendations and sync logic are shared.
+- **A player that feels like a player.** A three-pane desktop shell, native Up Next queue, cross-track prefetch, synced lyrics, a miniplayer and an Android lock-screen session.
+- **Local-first data.** Likes, playlists, history and settings live in SQLite on your machine. Accounts and multi-device sync are optional.
+
+| **197** | **13** | **5** | **0** |
+|:---:|:---:|:---:|:---:|
+| deterministic tests | FFmpeg format checks | compatible free-audio itags | external media runtimes |
+
+## A look inside
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/images/desktop-home.png" alt="Revibe desktop home screen">
+    </td>
+    <td width="50%">
+      <img src="docs/images/desktop-queue.png" alt="Revibe desktop queue and now-playing rail">
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Home</b> — real YouTube Music shelves, artwork and a Made for You mix.</sub></td>
+    <td align="center"><sub><b>Queue</b> — native Up Next, manual queue and autoplay in one rail.</sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/images/android-home.jpg" alt="Revibe Android home screen" width="24%">
+  &nbsp;
+  <img src="docs/images/android-player.jpg" alt="Revibe Android full-screen player" width="24%">
+  &nbsp;
+  <img src="docs/images/android-lyrics.jpg" alt="Revibe Android synced lyrics" width="24%">
+</p>
+
+<p align="center">
+  <sub><b>Android companion</b> — Material 3 home, full-screen player with lyrics preview, and synced lyrics. Verified on a realme RMX3660 debug build; this repository does not publish a release APK yet.</sub>
+</p>
+
+## What it does
+
+### Discover
+
+- YouTube Music search across songs, albums, artists and playlists.
+- Album and artist pages with artwork, metadata, discography and top songs.
+- A maturity-driven home: new listeners get catalog shelves; established listeners get personalised mixes and recent-playlist shortcuts.
+- Artwork enrichment from YouTube Music, with MusicBrainz/Cover Art Archive and Deezer fallbacks.
+- Artwork-driven palette theming and high-resolution covers.
+
+### Play
+
+- Native YouTube Music queue and continuation through InnerTubeX `next()`, with provider order preserved.
+- Manual **Play Next**, **Add to Queue**, remove, reorder, clear and autoplay controls.
+- FFmpeg 8.1.2 → native-rate PCM → Java Sound on Windows, with no VLC, GStreamer, JavaFX or external `ffmpeg.exe`.
+- Media3/ExoPlayer on Android, including a foreground `MediaSessionService`, lock-screen controls, Bluetooth handling and a 256 MiB stream cache.
+- Cross-track prefetch on Windows: the next track is resolved and pre-decoded before you press Next.
+- Free-account audio ladder: **251 → 140 → 250 → 249 → 139**, with progressive MP4/AAC as the final fallback.
+- Signed-URL recovery: an expired stream is re-resolved once before an error is shown.
+- Synced lyrics from LRCLIB, with lrc.red and Unison fallbacks, line and word timing, and an SQLite cache.
+- Local library playback for MP3, M4A/AAC, WAV, AIFF, FLAC, OGG and Opus.
+
+### Keep
+
+- SQLite library for likes, saved albums, followed artists, playlists, history and search history.
+- Spotify playlist import: public links work anonymously; account-library import uses the session that Spotify's own web player mints.
+- Optional Supabase accounts and multi-device sync, with DPAPI on Windows and Keystore-backed AES on Android.
+- Automatic Windows updates: HTTPS manifest, SHA-256 verification, optional Authenticode publisher pin, silent Inno Setup handoff and relaunch.
+- Desktop keyboard shortcuts and global media keys; a compact always-on-top miniplayer.
+
+## Architecture
+
+The domain layer and most state are shared. The native shells, audio output, storage and secure auth are platform-specific.
+
+```mermaid
+flowchart LR
+    subgraph Shells["Native shells"]
+        WIN["Windows desktop<br/>Compose Desktop"]
+        AND["Android companion<br/>Compose + Media3"]
+    end
+
+    subgraph Core["shared · commonMain"]
+        VM["AppViewModel"]
+        PC["PlayerController<br/>queue + autoplay"]
+        CAT["CatalogRepository"]
+        LIB["LibraryRepository"]
+        LYR["LyricsRepository"]
+        SYNC["SyncEngine"]
+    end
+
+    subgraph Adapters["Providers and platform adapters"]
+        YT["InnerTubeX<br/>YouTube Music"]
+        DB["SQLite<br/>JDBC / Android"]
+        FF["FFmpeg + Java Sound"]
+        M3["Media3 ExoPlayer"]
+        SB["Supabase<br/>GoTrue + PostgREST"]
+    end
+
+    WIN --> VM
+    AND --> VM
+    VM --> CAT
+    VM --> LIB
+    VM --> LYR
+    VM --> PC
+    VM --> SYNC
+    CAT --> YT
+    LYR --> YT
+    PC --> FF
+    PC --> M3
+    LIB --> DB
+    SYNC --> SB
+
+    classDef shell stroke:#2da44e,stroke-width:1.5px
+    classDef core stroke:#8250df,stroke-width:1.5px
+    classDef adapter stroke:#6e7781,stroke-width:1px
+    class WIN,AND shell
+    class VM,PC,CAT,LIB,LYR,SYNC core
+    class YT,DB,FF,M3,SB adapter
+```
+
+`MusicSourceManager` currently wraps one playback catalog but remains multi-source, so a local or licensed source can be added without touching the UI. `CatalogRepository` routes album and artist IDs to their owning source. `PlayerController` asks `TrackStreamResolver` for a URI only when a track is loaded, so a 50-track queue does not resolve 50 streams up front.
+
+Read more: [architecture](docs/REVIBE_ARCHITECTURE.md) · [music sources](docs/MUSIC_SOURCE_ARCHITECTURE.md) · [queue engine](docs/QUEUE_ENGINE.md) · [playback engine](docs/PLAYBACK_ENGINE.md).
+
+## The playback workflow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant UI as Compose UI
+    participant PC as PlayerController
+    participant SRC as YouTubeMusicSource
+    participant IT as InnerTubeX
+    participant DEC as FFmpeg / Media3
+    participant OUT as Java Sound / device
+
+    UI->>PC: play(track)
+    PC->>SRC: resolveStream(track)
+    SRC->>IT: extract audio stream
+    IT-->>SRC: signed URL + headers
+    SRC-->>PC: URI + selected itag
+    PC->>DEC: open(URL, headers)
+    DEC-->>OUT: decoded PCM / audio
+
+    Note over PC,DEC: On Windows, the next track is resolved and pre-decoded in the background.
+    Note over SRC,PC: If a signed URL expires, it is refreshed once before surfacing an error.
+```
+
+On Windows, the signed URL is opened directly by FFmpeg with the extraction headers, which keeps it out of the playback API and UI and gives FFmpeg a seekable input. The next queue row is prefetched and cached until shortly before URL expiry; pressing Next adopts the preloaded player and writes its PCM lead-in instead of repeating extraction and native initialization.
+
+## The import workflow
+
+Spotify imports are matched against the YouTube Music catalog rather than copied blindly. Confident matches are cached, so repeat imports can skip the catalog search for tracks that have already been resolved.
+
+```mermaid
+flowchart TD
+    A["Spotify playlist link<br/>or account library"] --> B["Fetch + normalize<br/>title, artist, album, duration"]
+    B --> C{"Saved match?"}
+    C -->|yes| D["Reuse YouTube mapping"]
+    C -->|no| E["Search YouTube Music<br/>+ score candidates"]
+    E --> F{"Confident match?"}
+    F -->|yes| G["Import + save mapping"]
+    F -->|no| H["Needs review"]
+    H --> I["User confirms"]
+    I --> J["Import confirmed track"]
+    D --> G
+
+    classDef ok stroke:#2da44e,stroke-width:1.5px
+    classDef review stroke:#bf8700,stroke-width:1.5px
+    class G,D ok
+    class H,I review
+```
+
+Mappings are keyed by normalized title, artist, album, duration and version tokens. Only confident `MATCHED` rows are persisted; ambiguous or unmatched rows are searched again on later imports so improved scoring can fix them. The review UI keeps those rows explicit instead of silently importing the wrong song.
+
+## From commit to release
+
+Every push to `main` is a release candidate. Nothing is tagged until the app has been installed and upgraded on a fresh Windows runner.
+
+```mermaid
+flowchart TD
+    A["push to main"] --> B["read latest tag<br/>derive next SemVer"]
+    B --> C["desktop tests<br/>197 deterministic checks"]
+    C --> D["createDistributable<br/>bundled JRE + FFmpeg"]
+    D --> E["Inno Setup 6<br/>per-user EXE"]
+    E --> F["clean install<br/>fresh Windows runner"]
+    F --> G["upgrade previous release<br/>verify data + relaunch"]
+    G --> H{"all gates green?"}
+    H -->|yes| I["tag + GitHub Release"]
+    I --> J["EXE + SHA256SUMS<br/>+ update-manifest.json"]
+    H -->|no| K["stop before tagging"]
+
+    classDef gate stroke:#2da44e,stroke-width:1.5px
+    classDef stop stroke:#cf222e,stroke-width:1.5px
+    class H gate
+    class K stop
+```
+
+Release builds currently opt in to the unsigned SHA-256 path because no Authenticode certificate is configured. Installed builds download the EXE over HTTPS, verify its hash, optionally verify the publisher, close through the normal shutdown path, run the silent Inno installer and relaunch. Accounts, playlists, settings and local data live outside the install directory and are preserved.
+
+Read more: [automatic updates](docs/AUTOMATIC_UPDATES.md) · [build and release](docs/BUILD_AND_RELEASE.md).
+
+## Capability chart
+
+The checklist behind this chart is the 30-area capability matrix further down. It is a snapshot, not a promise: **first pass** means the path works but still has named gaps.
+
+<p align="center">
+  <img src="docs/images/capability-chart.svg" alt="Capability status: 22 implemented, 2 first pass, 5 not shipped, 1 blocked out of 30 tracked areas" width="100%">
+</p>
+
+## Install
+
+### Windows
+
+[**Download the latest per-user installer →**](https://github.com/thedutchman33/revibe/releases/latest)
+
+Prefer the landing page? Visit **[reelhouse1.vercel.app/revibe](https://reelhouse1.vercel.app/revibe)** for the product tour and platform overview.
+
+- Installs under `%LOCALAPPDATA%\Programs\Revibe`; no administrator rights required.
+- Bundles its own Java runtime; Java, a JDK and Gradle are not required to run it.
+- Creates Start Menu and desktop shortcuts with the `Revibe.Desktop` taskbar identity.
+- Data lives in `%USERPROFILE%\.revibe` and is left untouched by updates and uninstall.
+
+The first EXE release is `v1.0.0`. Older `v0.9.0` builds were MSI-only and must be replaced manually once; later releases update through the verified EXE path.
+
+### Android
+
+The Android companion is a debug-verified build; this repository does not publish a release APK yet. Build it from source with Android Studio or:
 
 ```bash
-./gradlew :desktopApp:run
+./gradlew :androidApp:assembleDebug
+# androidApp/build/outputs/apk/debug/androidApp-debug.apk
 ```
 
-### Windows installer
+### Optional accounts and sync
 
-Download the latest per-user installer from
-[GitHub Releases](https://github.com/thedutchman33/revibe/releases/latest). It bundles its own Java
-runtime, installs under `%LOCALAPPDATA%\Programs\Revibe`, and creates Start Menu and desktop
-shortcuts. Java, a JDK and Gradle are not required to run it.
-
-To build the installer locally (requires Inno Setup 6):
-
-```powershell
-powershell -ExecutionPolicy Bypass -File tools/build-windows-installer.ps1
-# desktopApp/build/installer/Revibe-<version>-Setup.exe
-```
-
-Data lives in `%USERPROFILE%\.revibe` (override with `REVIBE_HOME`). Set `REVIBE_CONTACT_EMAIL`
-to include the distributor contact address in the lrc.red request identity; lyrics credit and links
-are shown regardless.
-
-### Optional cloud account
-
-Revibe works fully signed out. To enable accounts and multi-device sync, apply the Supabase migration
-and launch with the project's **publishable/anon** key:
+Revibe works fully signed out. To enable accounts and multi-device sync, apply the SQL migration in [`supabase/migrations/`](supabase/migrations/) and launch with a publishable/anon key:
 
 ```bash
 REVIBE_SUPABASE_URL="https://<project-ref>.supabase.co" \
@@ -52,223 +296,157 @@ REVIBE_SUPABASE_ANON_KEY="<publishable-or-anon-key>" \
 ./gradlew :desktopApp:run
 ```
 
-Open the profile menu → **Account & sync**. The SQL, RLS policies and RPCs are in
-[`supabase/migrations/`](supabase/migrations/); setup, privacy and conflict semantics are in
-[docs/ACCOUNT_SYNC.md](docs/ACCOUNT_SYNC.md). Service-role keys are rejected. Cloud sync has been
-tested against mocked PostgREST/GoTrue and two SQLite libraries, **not** against a live Supabase
-project.
+Open **profile → Account & sync**. The client, RLS migration, DPAPI session and two-device sync tests are implemented; a live Supabase project end-to-end run is still pending. Setup and conflict semantics are in [docs/ACCOUNT_SYNC.md](docs/ACCOUNT_SYNC.md).
+
+## Build from source
+
+**Requirements:** Windows 10/11, JDK 21+, the .NET 10 SDK for the WebView2 Spotify helper, and network access. Inno Setup 6 is only needed to build the installer. Android builds also need the Android SDK.
 
 ```bash
-./gradlew :shared:desktopTest     # full suite, including live YouTube Music tests
-powershell -File tools/build-windows-installer.ps1  # standalone per-user EXE, production update feed
-powershell -File tools/build-windows-installer.ps1 -DevelopmentBuild  # local-only, no update checks
+git clone https://github.com/thedutchman33/revibe.git
+cd revibe
+./gradlew :desktopApp:run
 ```
 
-Every push to `main` is released automatically: the workflow runs the tests, builds
-`Revibe-<version>-Setup.exe`, verifies a clean install and a real upgrade from the previous release
-on a fresh Windows runner, then creates the tag and GitHub Release. The version is computed from the
-latest tag and conventional commit subjects; no version bump is committed back. See
-[docs/AUTOMATIC_UPDATES.md](docs/AUTOMATIC_UPDATES.md) and
-[docs/BUILD_AND_RELEASE.md](docs/BUILD_AND_RELEASE.md).
+Common commands:
 
-Installed builds check `releases/latest/download/update-manifest.json`, download the EXE over HTTPS,
-verify its SHA-256 (and Authenticode when a publisher is pinned), then hand off to the silent Inno
-installer and relaunch. Accounts, playlists, settings and local data are preserved. Release builds
-currently opt in to the unsigned SHA-256-only path because no code-signing certificate is configured;
-`v0.9.0` must be replaced by the first EXE release manually because its updater only accepted MSI.
+```bash
+# Deterministic desktop suite (live network checks opt in separately)
+./gradlew :shared:desktopTest -PrevibeLiveTests=false
 
-## What works
+# Full suite, including live YouTube Music transport checks
+./gradlew :shared:desktopTest
+
+# Build the Windows app image and installer
+powershell -ExecutionPolicy Bypass -File tools/build-windows-installer.ps1
+# desktopApp/build/installer/Revibe-<version>-Setup.exe
+
+# Local-only installer with no update checks
+powershell -ExecutionPolicy Bypass -File tools/build-windows-installer.ps1 -DevelopmentBuild
+
+# Android debug APK
+./gradlew :androidApp:assembleDebug
+```
+
+The first FFmpeg load extracts JavaCPP natives to `%USERPROFILE%\.javacpp\cache`, so the first launch is slightly slower. Set `REVIBE_HOME` to relocate all app data.
+
+## Project layout
+
+```text
+Revibe/
+├── shared/                 Kotlin Multiplatform core
+│   ├── commonMain/         domain, repositories, player controller, queue,
+│   │                       lyrics, imports, Compose UI
+│   ├── desktopMain/        FFmpeg engine, Java Sound, JDBC SQLite,
+│   │                       DPAPI, Windows updater, desktop file dialogs
+│   └── androidMain/        Media3 engine, Android SQLite, Keystore,
+│                           Coil artwork, SAF pickers, OAuth deep links
+├── desktopApp/             Windows Compose Desktop shell
+├── androidApp/             Android Compose app + MediaSessionService
+├── docs/                   architecture, research, QA and release evidence
+├── tools/                  installer and development helpers
+└── supabase/               SQL migration, RLS policies and RPCs
+```
+
+## Honest status
+
+**Working now:** YouTube Music search, browse and playback; native and manual queue; prefetch and seek; local library; synced lyrics; artwork enrichment; miniplayer; three-pane desktop shell; SQLite library; Spotify playlist import; Windows automatic updates with a verified upgrade path; Android background playback and sync client.
+
+**Not shipped yet:**
+
+- Last.fm and ListenBrainz scrobbling/enrichment.
+- Spotify Canvas (no official API; undocumented access was refused).
+- Music recognition on Windows (ShazamKit is Apple-only; no licensed provider chosen).
+- Device selection, notifications and friends.
+- SABR/UMP playback, gapless, crossfade, EQ and Windows SMTC integration.
+- A public Android APK from this repository's release pipeline.
+- A live Supabase project end-to-end test and Authenticode-signed Windows releases.
+
+<details>
+<summary><b>Full capability matrix — 30 tracked areas</b></summary>
+
+<br>
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| YouTube Music search | **Implemented** | Real songs, albums and artists through InnerTubeX v0.13.1 |
-| YouTube album / artist pages | **Implemented** | Artwork, metadata, track lists, discography, top songs |
-| YouTube playlist search / details | **Implemented** | Real playlist browse and track lists |
-| Playlist import | **Implemented** | Copies a YouTube playlist into a local SQLite-backed Revibe playlist |
-| YouTube full playback | **Implemented** | Progressive MP4/AAC with next-track prefetch and a pre-decoded PCM lead-in |
-| Native audio engine | **Implemented** | FFmpeg 8.1.2 via JavaCV 1.5.14; Java Sound output; bundled Windows x64 natives |
-| Stream compatibility layer | **Implemented** | Direct signed URL opened by FFmpeg with resolver headers; signed URLs stay out of the UI |
+| YouTube Music search | **Implemented** | Songs, albums, artists and playlists through InnerTubeX v0.13.1 |
+| Album / artist pages | **Implemented** | Artwork, metadata, discography and top songs |
+| Playlist search / details | **Implemented** | Real playlist browse and track lists |
+| YouTube playlist import | **Implemented** | Copies a YouTube playlist into a local SQLite-backed playlist |
+| Spotify playlist import | **Implemented** | Public links anonymously; account library uses Spotify's web-player session |
+| YouTube full playback | **Implemented** | Progressive audio with next-track prefetch and a pre-decoded PCM lead-in |
+| Native audio engine | **Implemented** | FFmpeg 8.1.2 via JavaCV 1.5.14 → Java Sound |
+| Stream compatibility | **Implemented** | Direct signed URL + resolver headers; URLs stay out of the UI |
 | Native Up Next / radio | **Implemented** | InnerTubeX `next()` + continuation, provider order preserved |
-| Manual queue operations | **Implemented** | Play Next, Add to Queue, remove, reorder, clear; manual rows take priority |
+| Manual queue | **Implemented** | Play Next, Add to Queue, remove, reorder, clear |
 | Local library | **Implemented** | MP3/M4A/AAC/WAV/AIFF/FLAC/OGG/Opus through FFmpeg |
-| Synced lyrics | **Implemented** | LRCLIB; line and word synchronisation |
-| Flexible three-container shell | **Implemented** | Drag-resizable library/right rail, collapse, close/reopen, persisted widths |
-| Dynamic home | **Implemented (first pass)** | Maturity from real activity; recent-playlist grid from real plays; provider-seeded personal mixes |
-| Artwork enrichment | **Implemented (artwork)** | YouTube Music primary; MusicBrainz/Cover Art Archive and Deezer fallback when the catalog has no cover |
-| Miniplayer | **Implemented** | Compact always-on-top window; same playback session; expand without interruption |
-| Automatic updates | **Implemented** | Automatic GitHub Releases, HTTPS manifest, SHA-256, optional Authenticode pin, silent Inno EXE handoff, verified real upgrade |
-| Keyboard shortcuts | **Implemented** | Ctrl+F, Ctrl+Space, Ctrl+←/→, Ctrl+↑/↓, Ctrl+L, Esc |
+| Synced lyrics | **Implemented** | LRCLIB primary; lrc.red + Unison fallbacks; line and word timing |
+| Desktop shell | **Implemented** | Resizable library/right rail, collapse, persisted widths |
+| Dynamic home | **Implemented (first pass)** | Maturity from real activity; recent-playlist grid; provider-seeded mixes |
+| Artwork enrichment | **Implemented** | YouTube primary; MusicBrainz/CAA and Deezer fallbacks |
+| Miniplayer | **Implemented** | Always-on-top compact window sharing the playback session |
+| Automatic updates | **Implemented** | HTTPS manifest, SHA-256, optional publisher pin, silent Inno handoff |
+| Keyboard shortcuts | **Implemented** | Search, play/pause, next/previous, volume, like, Esc |
 | Right contextual sidebar | **Implemented** | Now Playing, lyrics preview, About, credits, queue, recently played |
-| Liked, saved albums, followed artists, playlists, history | **Implemented** | SQLite, persisted |
-| Artwork + palette theming | **Implemented** | High-resolution selection, Skia memory + disk cache, dominant-colour accent |
-| Media keys | **Implemented** | Global play/pause, next, previous |
-| Dynamic new/established-user homepage | **Implemented (first pass)** | Real activity thresholds, dynamic sections and real shortcuts |
-| Provider enrichment (Last.fm, ListenBrainz, Spotify) | **Not implemented** | MusicBrainz/CAA artwork is live; the rest remain planned |
+| Library persistence | **Implemented** | Likes, saved albums, followed artists, playlists, history |
+| Artwork + palette theming | **Implemented** | Skia memory/disk cache and dominant-colour accent |
+| Media keys | **Implemented** | Global play/pause, next and previous |
+| New/established home | **Implemented (first pass)** | Real activity thresholds and real playlist shortcuts |
+| Provider enrichment | **Not shipped** | MusicBrainz/CAA artwork is live; Last.fm and ListenBrainz remain planned |
 | Spotify Canvas | **Not integrated** | No official API; undocumented access refused |
-| Music recognition | **Blocked on Windows** | ShazamKit is Apple-only; no licensed provider chosen |
-| Supabase accounts / sync | **Implemented (client)** | GoTrue/PostgREST client, DPAPI session, SQLite outbox, RLS migration, account UI; live-project E2E pending |
-| Device selection, notifications, friends | **Not implemented** | Device button reports the limitation honestly |
-| SABR / UMP playback | **Not implemented** | Needs a dedicated transport |
-| Gapless, crossfade, EQ, SMTC | **Not implemented** | Needs a player-specific DSP pipeline / WinRT bridge |
+| Music recognition | **Blocked** | ShazamKit is Apple-only; no licensed Windows-capable provider selected |
+| Supabase accounts / sync | **Implemented (client)** | GoTrue/PostgREST, DPAPI/Keystore session, outbox, RLS migration; live E2E pending |
+| Device selection / notifications / friends | **Not shipped** | Planned Windows pass |
+| SABR / UMP playback | **Not shipped** | Needs a dedicated transport |
+| Gapless, crossfade, EQ, SMTC | **Not shipped** | Needs player-specific DSP / a WinRT bridge |
 
-There is no Apple catalog, preview, search or artwork integration in Revibe. Only the YouTube Music
-catalog and the documented artwork providers remain.
+</details>
 
-## How the YouTube path works
+## Quality and evidence
 
-```
-search / browse  ->  InnerTubeX (WEB_REMIX, anonymous session)
-                         |
-playback         ->  InnerTubeExtractor (MP4/AAC first; progressive probe fallback)
-                         |
-                    direct signed audio/mp4 URL + resolver headers
-                         |
-                    FFmpeg decoder -> native-rate 16-bit PCM -> Java Sound
+- **197 deterministic desktop tests, 0 failures**, covering playback, queue, account/sync, artwork, imports and updates.
+- **13 FFmpeg format/seek checks**, including MP4/AAC, AAC/ADTS, MP3, WAV, FLAC, OGG/WebM/Opus, forward/backward seek, restart-to-zero, pause/resume, prefetch, rapid switching and end-of-track.
+- **Installed Windows run:** real InnerTubeX playback through the Compose UI, including pause/resume, multiple seeks, next/previous, rapid switching, artwork, lyrics and sustained playback. Streams were itag 251 Opus at 48 kHz stereo.
+- **Real upgrade:** the release workflow installs the previous EXE over a clean install through the production updater helper, then verifies the version, install directory, database, marker data and relaunch.
+- **Android device run:** realme RMX3660, Android 15 — online playback, Media3 background/lock-screen controls, Bluetooth disconnect recovery, network-loss recovery and a 32-minute locked playback session.
+- **Live checks are opt-in:** GitHub's datacenter IPs can receive SABR-only responses, so the live YouTube transport checks are excluded from the deterministic gate. MusicBrainz/CAA live behavior is also opt-in.
 
-native queue     ->  next(WEB_REMIX, videoId, playlistId = "RDAMVM<videoId>")
-                         |
-                    playlistPanelRenderer rows + continuation
-```
+The full test and verification matrix is in [docs/BUILD_AND_RELEASE.md](docs/BUILD_AND_RELEASE.md), [docs/ANDROID_DEVICE_VERIFICATION.md](docs/ANDROID_DEVICE_VERIFICATION.md) and [docs/QUEUE_ENGINE.md](docs/QUEUE_ENGINE.md).
 
-- Search and browse use InnerTubeX's public API; Revibe maps the raw YouTube Music JSON into its own
-  `Track`/`Album`/`Artist` models. No InnerTubeX model reaches Compose.
-- Free-account audio quality follows the required ladder: **251** (Opus 160k) → **140** (AAC 128k)
-  → **250** (Opus 70k) → **249** (Opus 50k) → **139** (AAC 48k). Revibe asks InnerTubeX for the
-  highest available otherwise-compatible bitrate and accepts only these itags, so a Premium-only
-  format such as 141 is never used. The documented progressive client (itag 18, muxed MP4/AAC) is
-  the last fallback. The selected itag, MIME, codec, bitrate and sample rate are logged, and the
-  engine logs the decoded rate and channel count.
-- FFmpeg opens the signed stream directly and receives the extraction headers through its `headers`
-  option. Signed URLs remain out of the playback API and UI. Direct transport is also required for
-  reliable seeking: an equivalent loopback re-server failed FFmpeg's seek at some byte boundaries.
-- The next queue row is resolved in the background and cached until shortly before URL expiry. The
-  FFmpeg preloader decodes three PCM frames; Next adopts that player and writes the lead-in
-  immediately instead of repeating extraction and native initialization. Clicking during a prefetch
-  shares the same in-flight request, and superseded Next/Previous loads are cancelled.
-- Decoded PCM keeps the source's native sample rate and channels; it is not forced through a 48 kHz
-  stereo resampler.
-- Stream URLs are cached briefly and re-resolved once if playback fails, because signed URLs expire.
-- The queue is YouTube Music's: rows are appended in provider order, then the continuation page,
-  with no local scoring or artist substitution.
-- Anonymous sessions are used. Age-restricted or sign-in-only tracks return
-  `AUTHENTICATION_REQUIRED`; no cookies or credentials are harvested.
-- IDs are namespaced (`ytm:track:…`, `ytm:album:…`, `ytm:artist:…`, `local:…`).
+## Documentation
 
-## Status vocabulary
-
-- **Implemented** — exercised by a test or a live UI run.
-- **Partially implemented** — some paths work; the missing paths are named.
-- **Not implemented** — absent, not mocked.
-- **Blocked** — depends on an external service, licence or platform capability.
-
-## Architecture
-
-```
-shared/
-  commonMain/  domain, catalog sources, YouTube adapter, playback controller,
-               native queue, lyrics, library contracts, Compose UI
-  desktopMain/ FFmpeg engine + Java Sound sink, signed-stream headers, SQLite, local scanner,
-               platform wiring
-desktopApp/    entry point, frameless window, media keys
-```
-
-`MusicSourceManager` currently wraps the single YouTube Music catalog but stays multi-source so a
-local or licensed source can be added without touching the UI. `CatalogRepository` routes album and
-artist ids to their owning source. `PlayerController` asks `TrackStreamResolver` for a URI only when
-a track is loaded, so a 50-track queue does not resolve 50 streams up front.
-
-See [docs/REVIBE_ARCHITECTURE.md](docs/REVIBE_ARCHITECTURE.md),
-[docs/MUSIC_SOURCE_ARCHITECTURE.md](docs/MUSIC_SOURCE_ARCHITECTURE.md) and
-[docs/QUEUE_ENGINE.md](docs/QUEUE_ENGINE.md). The research index is
-[docs/README.md](docs/README.md).
-
-## Verified
-
-The current deterministic run covers **197 tests with no failures**, including account/sync, update
-and artwork fixtures. MusicBrainz/Cover Art Archive live behavior is a separate opt-in integration
-test (`REVIBE_ARTWORK_LIVE=1`); the deterministic artwork test uses MockEngine fixtures and never
-depends on the public service. Live YouTube transport checks are opt-in because GitHub's datacenter
-IPs can receive SABR-only responses; run them with
-`./gradlew :shared:desktopTest -PrevibeLiveTests=true`. The release workflow upgrades the previous
-Inno EXE release on a fresh Windows runner and verifies the result, data and relaunch.
-
-An installed Windows test build with a unique AppId was driven through real InnerTubeX playback:
-pause/resume, multiple forward and backward seeks, next/previous, rapid switching, restart-to-zero,
-artwork and lyrics loading, and sustained playback all passed through the Compose UI. The selected
-streams were itag 251 Opus at 48 kHz stereo.
-
-The opt-in live checks include real network requests and native playback:
-
-- `InnerTubeXIntegrationTest` — initializes and searches against YouTube Music.
-- `YouTubeSearchTest` — tracks, albums and artists return real results.
-- `YouTubeTrackMappingTest` — metadata, artwork, namespaced IDs, album/artist browse.
-- `YouTubePlaylistTest` — live playlist search/details and a real SQLite import.
-- `YouTubePlaybackResolutionTest` — resolves a free audio stream and asserts it is in the
-  251/140/250/249/139 ladder (itag 251 Opus observed on six live tracks).
-- `YouTubeStreamCompatibilityTest` — accepts the five free audio itags, rejects premium-only 141,
-  mismatched containers/codecs, SABR and HLS; progressive MP4/AAC remains a fallback.
-- `FfmpegPlaybackEngineTest` — 13 deterministic checks: M4A/AAC, AAC/ADTS, MP3, WAV, FLAC,
-  OGG/WebM/Opus, forward/backward seek (including MP4), restart-to-zero, pause/resume, prefetched
-  seek, rapid switching, long session, end-of-track, near-end completion and missing file, plus a
-  live YouTube Music stream.
-- `PreloadDurabilityProbe` — opt-in live check that an idle preload still starts in ~24 ms and that
-  a 45 s seek after the swap lands in ~1.1 s without restarting the track.
-- `FreeAudioQualityProbe` — opt-in live report of itag, codec, bitrate, advertised/decoded sample
-  rate and channels for six real tracks.
-- `LiveSeekMatrixProbe` — opt-in live timing of 10/45/90/25/150/0 s seeks and pause/resume.
-- `ExpiredStreamRecoveryTest` — a signed URL is refreshed exactly once before an error is shown.
-- `QueueEngineTest` — native order, continuation, manual priority, autoplay off, failures, stale
-  context, auto-advance and history.
-- `ArtworkResolverTest`, `DeezerArtworkProviderTest` and `ArtworkMatchingTest` — chain order, strict
-  title/artist matching, high-res URL promotion, Deezer cover selection, MusicBrainz release and
-  recording lookups, 503 retry and cache behavior using deterministic MockEngine fixtures.
-- `MusicBrainzArtworkLiveTest` — opt-in (`REVIBE_ARTWORK_LIVE=1`) real MusicBrainz/CAA lookup, kept
-  out of the deterministic suite because the public service returns HTTP 503 when busy.
-- `HomepagePlanTest` — maturity thresholds, no personalised sections for new users, shortcuts only
-  for real playlists, relative timestamps.
-- `YouTubeLyricsTest` — LRCLIB returned synced lines for the mapped track.
-- `LiveLyricsProviderTest` — Unison returned 16 word-synced English lines; lrc.red returned 44
-  word-synced Hindi lines for *Kesariya*.
-- `TtmlParserTest` — TTML lines, word timings, spacing, entities and malformed input.
-- `LyricsProviderResolverTest` — provider priority, fallback, error containment and wrong-song guard.
-- `LayoutSettingsTest` — panel widths clamp and survive a SQLite reload.
-- `JdbcSyncStoreTest` — schema v2, persisted/de-duplicated search history, outbox/tombstones,
-  first-account claiming and a guard against a second account, local-file filtering.
-- `DpapiAuthSessionStoreTest` — the session file is DPAPI-encrypted, contains no plaintext tokens and
-  round-trips through save/load/clear.
-- `AuthApiTest` — GoTrue password/refresh/confirmation/error paths, session restore and service-role
-  key rejection.
-- `CloudSyncApiTest` — sanitized track payloads, search upserts, soft deletions, 401/offline handling.
-- `SyncEngineTwoDeviceTest` — two independent SQLite libraries, combined activity, edits, offline
-  retry, last-writer-wins conflicts and cross-account isolation against an in-memory PostgREST stub.
-
-The visual QA pass is documented in [docs/VISUAL_QA_0_8.md](docs/VISUAL_QA_0_8.md). Captures are in
-`build/visual-qa/` and are not committed.
-
-The native queue was also checked live: `NATIVE_QUEUE count=40 continuation=true`, and the
-continuation page returned 40 further unique tracks.
+| Document | What it covers |
+| --- | --- |
+| [docs/README.md](docs/README.md) | Complete documentation index |
+| [docs/REVIBE_ARCHITECTURE.md](docs/REVIBE_ARCHITECTURE.md) | Modules, layers, threading and decisions |
+| [docs/PLAYBACK_ENGINE.md](docs/PLAYBACK_ENGINE.md) | FFmpeg + Java Sound, preload/seek behavior and latency |
+| [docs/ANDROID_ARCHITECTURE.md](docs/ANDROID_ARCHITECTURE.md) | Media3 playback, Android storage, UI and service |
+| [docs/AUTOMATIC_UPDATES.md](docs/AUTOMATIC_UPDATES.md) | Release versioning, manifest, security and updater handoff |
+| [docs/ACCOUNT_SYNC.md](docs/ACCOUNT_SYNC.md) | Supabase setup, session security, sync and conflicts |
+| [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) | Local and cloud tables, indexes and migrations |
+| [docs/LICENSE_AND_COMPLIANCE.md](docs/LICENSE_AND_COMPLIANCE.md) | GPL analysis, service terms and privacy |
 
 ## Legal and licensing
 
-Revibe is **not affiliated with Spotify, Apple, YouTube or any other service**. It does not bypass
-DRM or paid access, harvest cookies, or extract credentials from other applications. Spotify Canvas
-is not integrated because it has no official API; Revibe refuses undocumented access paths.
+Revibe is **not affiliated with Spotify, Apple, YouTube or any other service**. It does not bypass DRM or paid access. YouTube requests use anonymous sessions.
 
-Linking InnerTubeX and QuackJS (both GPL-3.0) means the combined Revibe distribution is **GPL-3.0**.
-JavaCV and JavaCPP are Apache-2.0 (also offered under GPL-2.0 terms); the bundled FFmpeg 8.1.2
-natives are the default Bytedeco build and are **LGPL-2.1-or-later**. Ship the FFmpeg licence/notice
-and corresponding-source offer with packaged builds. The original Revibe code was MIT through
-checkpoint commit `b48101a`; it remains available under that licence at that commit. No source code
-from Metrolist, BitChord or VIVI Music was copied. InnerTubeX, JavaCV, JavaCPP and FFmpeg are
-unmodified dependencies consumed from JitPack / Maven Central.
+Linking **InnerTubeX** and **QuackJS** (both GPL-3.0) makes the combined Revibe distribution **GPL-3.0**. JavaCV and JavaCPP are Apache-2.0; the bundled FFmpeg 8.1.2 natives are **LGPL-2.1-or-later**. Packaged builds must ship the FFmpeg licence/notice and corresponding-source offer. The original Revibe code was MIT through commit `b48101a`; that snapshot remains available under MIT. No code from VIVI Music was copied. The Spotify import client is a GPL-3.0-compatible port from Metrolist; the web-player token harvest is adapted from BitChord v1.9.2.
 
-YouTube Music extraction relies on InnerTube's web endpoints and is subject to YouTube's Terms of
-Service; review the current terms before distributing or commercialising the app. Lyrics come from
-LRCLIB. Biographies come from Wikipedia (CC BY-SA 4.0, attributed).
+Direct Spotify playlist import is the documented exception to the no-cookie rule: after the user signs in on Spotify's own page, Revibe keeps Spotify's `sp_dc` session cookie, `sp_t` device cookie and short-lived web-player token locally, sends them only to Spotify's endpoints, never uses them for audio, and deletes the session on sign-out. On Windows the page runs in a bundled WebView2 helper with a private profile, not the user's normal browser. That path depends on Spotify's private web-player interface and is subject to Spotify's Terms of Service.
 
-The player bar is modelled on Spotify's layout as a visual reference. Spotify's Circular typeface and
-icon artwork are proprietary and are **not** bundled. Revibe ships Inter under the SIL Open Font
-License 1.1 (`licenses/Inter-OFL.txt`) as the closest open substitute and uses Material Icons for the
-controls. No Spotify branding or logo is used.
+Spotify Canvas remains unintegrated because it has no official API. Lyrics come from LRCLIB, with lrc.red and Unison fallbacks. Biographies come from Wikipedia (CC BY-SA 4.0, attributed). The player-bar layout takes visual cues from Spotify, but no Spotify branding, logo or proprietary Circular font is bundled; Revibe ships Inter under the SIL Open Font License 1.1.
 
-See [LICENSE](LICENSE) and [docs/LICENSE_AND_COMPLIANCE.md](docs/LICENSE_AND_COMPLIANCE.md).
+YouTube Music extraction relies on InnerTube's web endpoints and is subject to YouTube's Terms of Service. Review the current terms before distributing or commercialising the app.
+
+See [LICENSE](LICENSE) and [docs/LICENSE_AND_COMPLIANCE.md](docs/LICENSE_AND_COMPLIANCE.md) for the full notices.
+
+<p align="center">
+  <a href="https://reelhouse1.vercel.app/revibe"><b>Website</b></a> ·
+  <a href="https://github.com/thedutchman33/revibe/releases"><b>Releases</b></a> ·
+  <a href="docs/README.md"><b>Documentation</b></a>
+</p>
+
+<p align="center">
+  <sub>Built with Kotlin Multiplatform, Compose, InnerTubeX and FFmpeg.</sub><br>
+  <sub><b>If Revibe earns a place in your library, star the repository.</b></sub>
+</p>

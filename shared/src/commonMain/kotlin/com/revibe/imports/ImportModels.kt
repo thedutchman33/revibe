@@ -35,25 +35,6 @@ data class MatchedTrack(
     val selected: Boolean = true,
 )
 
-data class SourcePlaylist(
-    val sourceId: String,
-    val name: String,
-    val description: String = "",
-    val tracks: List<SourceTrack> = emptyList(),
-)
-
-data class SourceAlbum(
-    val sourceId: String,
-    val name: String,
-    val artist: String,
-    val year: Int? = null,
-)
-
-data class SourceArtist(
-    val sourceId: String,
-    val name: String,
-)
-
 data class SourceHistoryEvent(
     val sourceKey: String,
     val timestampMs: Long,
@@ -79,68 +60,20 @@ data class SourceSearch(
     val resultUris: List<String> = emptyList(),
 )
 
-data class PlaylistFilePreview(
-    val fileName: String,
-    val fingerprint: String,
-    val format: String,
-    val playlistName: String,
-    val tracks: List<MatchedTrack>,
-    val duplicateCount: Int,
-    val destinationPlaylistId: String? = null,
+/** A Spotify playlist loaded live from the web player, before any catalog writes. */
+data class SpotifyPlaylistPreview(
+    val sourceId: String,
+    val name: String,
+    val description: String = "",
+    val coverUrl: String? = null,
+    val tracks: List<MatchedTrack> = emptyList(),
+    val reachedTrackLimit: Boolean = false,
 ) {
-    val matchedCount: Int get() = tracks.count { it.status == MatchStatus.MATCHED || it.status == MatchStatus.NEEDS_REVIEW }
+    val matchedCount: Int
+        get() = tracks.count { it.status == MatchStatus.MATCHED || it.status == MatchStatus.NEEDS_REVIEW }
     val unmatchedCount: Int get() = tracks.size - matchedCount
     val selectedCount: Int get() = tracks.count { it.selected && it.track != null }
 }
-
-data class SpotifyArchivePreview(
-    val fingerprint: String,
-    val readme: String? = null,
-    val playlists: List<SourcePlaylist> = emptyList(),
-    val likedTracks: List<SourceTrack> = emptyList(),
-    val savedAlbums: List<SourceAlbum> = emptyList(),
-    val followedArtists: List<SourceArtist> = emptyList(),
-    val history: List<SourceHistoryEvent> = emptyList(),
-    val searches: List<SourceSearch> = emptyList(),
-    val tasteProfileSummary: String? = null,
-    val wrappedSummary: String? = null,
-    val ignoredFiles: List<String> = emptyList(),
-) {
-    val isEmpty: Boolean
-        get() = playlists.isEmpty() && likedTracks.isEmpty() && savedAlbums.isEmpty() &&
-            followedArtists.isEmpty() && history.isEmpty() && searches.isEmpty() &&
-            tasteProfileSummary.isNullOrBlank() && wrappedSummary.isNullOrBlank()
-}
-
-data class MatchedPlaylist(val source: SourcePlaylist, val tracks: List<MatchedTrack>)
-data class MatchedHistory(val event: SourceHistoryEvent, val match: MatchedTrack)
-data class MatchedAlbum(val source: SourceAlbum, val album: com.revibe.model.Album?)
-data class MatchedArtist(val source: SourceArtist, val artist: com.revibe.model.Artist?)
-
-data class SpotifyMatchedArchive(
-    val archive: SpotifyArchivePreview,
-    val playlists: List<MatchedPlaylist> = emptyList(),
-    val likedTracks: List<MatchedTrack> = emptyList(),
-    val history: List<MatchedHistory> = emptyList(),
-    val albums: List<MatchedAlbum> = emptyList(),
-    val artists: List<MatchedArtist> = emptyList(),
-) {
-    val unmatched: List<MatchedTrack>
-        get() = (playlists.flatMap { it.tracks } + likedTracks + history.map { it.match })
-            .filter { it.status == MatchStatus.UNMATCHED || it.status == MatchStatus.NEEDS_REVIEW }
-            .distinctBy { it.source.title.lowercase() + "|" + it.source.artist.lowercase() }
-    val unmatchedCount: Int get() = unmatched.size
-}
-
-data class ImportCategorySelection(
-    val playlists: Boolean = true,
-    val likedTracks: Boolean = true,
-    val savedAlbums: Boolean = true,
-    val followedArtists: Boolean = true,
-    val history: Boolean = true,
-    val searches: Boolean = false,
-    val tasteProfile: Boolean = true,
-)
 
 data class ImportProgress(
     val stage: String,
@@ -168,15 +101,4 @@ data class ImportSummary(
     val unmatched: List<SourceTrack> = emptyList(),
     val alreadyImported: Int = 0,
     val notes: List<String> = emptyList(),
-)
-
-/** Reads chosen files on the desktop; no archive contents are uploaded. */
-data class PickedTextFile(
-    val name: String,
-    val text: String,
-)
-
-data class SpotifyArchiveEntries(
-    val files: List<PickedTextFile>,
-    val fingerprint: String,
 )

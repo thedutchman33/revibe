@@ -27,7 +27,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
@@ -35,9 +37,12 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,12 +69,15 @@ import com.revibe.ui.components.ButtonKind
 import com.revibe.ui.components.Chip
 import com.revibe.ui.components.EmptyState
 import com.revibe.ui.components.HoverSurface
+import com.revibe.ui.components.IconAction
+import com.revibe.ui.components.SpotifyBadge
 import androidx.compose.material3.HorizontalDivider
 import com.revibe.ui.components.MediaCard
 import com.revibe.ui.components.Modal
 import com.revibe.ui.components.RevibeButton
 import com.revibe.ui.components.SeekBar
 import com.revibe.ui.components.SectionHeader
+import com.revibe.ui.components.secondaryClick
 import com.revibe.ui.components.ToggleRow
 import com.revibe.ui.components.TrackRow
 import com.revibe.ui.components.TrackTableHeader
@@ -82,16 +91,33 @@ import com.revibe.update.UpdateState
 @Composable
 fun LibraryScreen(vm: AppViewModel) {
     Column(Modifier.fillMaxSize().padding(start = 24.dp, end = 16.dp, top = 10.dp)) {
-        Text("Your Library", style = RevibeType.display.copy(fontSize = 32.sp), color = RevibeColors.TextPrimary)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "${vm.playlists.size} playlists · ${vm.likedAlbums.size} albums · ${vm.followedArtists.size} artists",
-            style = RevibeType.caption,
-            color = RevibeColors.TextSecondary,
-        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Your Library", style = RevibeType.display.copy(fontSize = 32.sp), color = RevibeColors.TextPrimary)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "${vm.playlists.size} playlists · ${vm.likedAlbums.size} albums · ${vm.followedArtists.size} artists",
+                    style = RevibeType.caption,
+                    color = RevibeColors.TextSecondary,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                RevibeButton(
+                    text = "Create",
+                    onClick = { vm.showCreatePlaylist = true },
+                    kind = ButtonKind.Ghost,
+                    icon = Icons.Rounded.Add,
+                )
+                RevibeButton(
+                    text = "Import",
+                    onClick = vm::beginSpotifyAccountImport,
+                    icon = Icons.Rounded.FileDownload,
+                )
+            }
+        }
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("All", "Playlists", "Albums", "Artists").forEachIndexed { index, label ->
+            listOf("All", "Playlists", "Albums", "Artists", "Pinned").forEachIndexed { index, label ->
                 Chip(label, vm.libraryTab == index, onClick = { vm.selectLibraryTab(index) })
             }
         }
@@ -102,6 +128,7 @@ fun LibraryScreen(vm: AppViewModel) {
                 1 -> PlaylistList(vm)
                 2 -> AlbumGrid(vm)
                 3 -> ArtistList(vm)
+                4 -> PinnedPlaylistList(vm)
             }
         }
     }
@@ -109,6 +136,7 @@ fun LibraryScreen(vm: AppViewModel) {
 
 @Composable
 private fun LibraryAll(vm: AppViewModel) {
+    val (pinned, others) = vm.playlists.partition { it.id in vm.pinnedPlaylistIds }
     if (vm.playlists.isEmpty() && vm.likedAlbums.isEmpty() && vm.followedArtists.isEmpty()) {
         EmptyState(
             title = "Your library is waiting",
@@ -119,7 +147,10 @@ private fun LibraryAll(vm: AppViewModel) {
         return
     }
     LazyColumn(contentPadding = PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        if (vm.playlists.isNotEmpty()) {
+        if (pinned.isNotEmpty()) {
+            items(pinned, key = { it.id }) { playlist -> PlaylistRow(vm, playlist) }
+        }
+        if (others.isNotEmpty()) {
             item {
                 SectionHeader(
                     "Playlists",
@@ -128,7 +159,7 @@ private fun LibraryAll(vm: AppViewModel) {
                     modifier = Modifier.padding(vertical = 10.dp),
                 )
             }
-            items(vm.playlists, key = { it.id }) { playlist -> PlaylistRow(vm, playlist) }
+            items(others, key = { it.id }) { playlist -> PlaylistRow(vm, playlist) }
         }
         if (vm.likedAlbums.isNotEmpty()) {
             item {
@@ -181,53 +212,123 @@ private fun PlaylistList(vm: AppViewModel) {
         )
         return
     }
+    val (pinned, others) = vm.playlists.partition { it.id in vm.pinnedPlaylistIds }
     LazyColumn(contentPadding = PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-        items(vm.playlists, key = { it.id }) { playlist -> PlaylistRow(vm, playlist) }
+        items(pinned, key = { it.id }) { playlist -> PlaylistRow(vm, playlist) }
+        items(others, key = { it.id }) { playlist -> PlaylistRow(vm, playlist) }
+    }
+}
+
+@Composable
+private fun PinnedPlaylistList(vm: AppViewModel) {
+    val pinned = vm.playlists.filter { it.id in vm.pinnedPlaylistIds }
+    if (pinned.isEmpty()) {
+        EmptyState(
+            title = "No pinned playlists",
+            message = "Pin a playlist from your library to keep it here.",
+            action = "New playlist",
+            onAction = { vm.showCreatePlaylist = true },
+        )
+        return
+    }
+    LazyColumn(contentPadding = PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        items(pinned, key = { it.id }) { playlist -> PlaylistRow(vm, playlist) }
     }
 }
 
 @Composable
 private fun PlaylistRow(vm: AppViewModel, playlist: com.revibe.model.Playlist) {
-    HoverSurface(
-        modifier = Modifier.fillMaxWidth(),
-        onClick = { vm.openPlaylist(playlist.id) },
-        shape = RoundedCornerShape(6.dp),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+    var menuOpen by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth().secondaryClick { menuOpen = true }) {
+        HoverSurface(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { vm.openPlaylist(playlist.id) },
+            shape = RoundedCornerShape(6.dp),
         ) {
-            if (!playlist.artworkUrl.isNullOrBlank()) {
-                Artwork(playlist.artworkUrl, Modifier.size(52.dp), cornerRadius = 4.dp)
-            } else {
-                Box(
-                    Modifier.size(52.dp).clip(RoundedCornerShape(4.dp)).background(gradientFor(playlist.id)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(22.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (!playlist.artworkUrl.isNullOrBlank()) {
+                    Artwork(playlist.artworkUrl, Modifier.size(52.dp), cornerRadius = 4.dp)
+                } else {
+                    Box(
+                        Modifier.size(52.dp).clip(RoundedCornerShape(4.dp)).background(gradientFor(playlist.id)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(22.dp))
+                    }
                 }
-            }
-            val playing = vm.playingPlaylistId == playlist.id
-            Column(Modifier.weight(1f)) {
-                Text(
-                    playlist.name,
-                    style = RevibeType.bodyStrong,
-                    color = if (playing) RevibeColors.Accent else RevibeColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                val playing = vm.playingPlaylistId == playlist.id
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        playlist.name,
+                        style = RevibeType.bodyStrong,
+                        color = if (playing) RevibeColors.Accent else RevibeColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (playlist.sourcePlatform == "spotify") {
+                            SpotifyBadge(size = 11.dp)
+                            Text("·", style = RevibeType.caption, color = RevibeColors.TextTertiary)
+                        }
+                        Text("${playlist.trackCount} songs", style = RevibeType.caption, color = RevibeColors.TextSecondary)
+                    }
+                }
+                if (playing) {
+                    Icon(
+                        Icons.Rounded.GraphicEq,
+                        contentDescription = "Currently playing",
+                        tint = RevibeColors.Accent,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+                val pinned = playlist.id in vm.pinnedPlaylistIds
+                IconAction(
+                    icon = Icons.Rounded.PushPin,
+                    contentDescription = if (pinned) "Unpin playlist" else "Pin playlist",
+                    onClick = { vm.togglePlaylistPin(playlist.id) },
+                    size = 30.dp,
+                    iconSize = 16.dp,
+                    tint = if (pinned) RevibeColors.Accent else RevibeColors.TextTertiary,
                 )
-                Text("${playlist.trackCount} songs", style = RevibeType.caption, color = RevibeColors.TextSecondary)
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = RevibeColors.TextTertiary)
             }
-            if (playing) {
-                Icon(
-                    Icons.Rounded.GraphicEq,
-                    contentDescription = "Currently playing",
-                    tint = RevibeColors.Accent,
-                    modifier = Modifier.size(17.dp),
-                )
-            }
-            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = RevibeColors.TextTertiary)
+        }
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            modifier = Modifier.background(RevibeColors.SurfaceRaised),
+        ) {
+            DropdownMenuItem(
+                text = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Delete,
+                            contentDescription = null,
+                            tint = RevibeColors.Danger,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            "Delete playlist",
+                            style = RevibeType.bodyStrong.copy(fontSize = 13.sp),
+                            color = RevibeColors.Danger,
+                        )
+                    }
+                },
+                onClick = {
+                    menuOpen = false
+                    vm.requestPlaylistDelete(playlist)
+                },
+            )
         }
     }
 }
@@ -450,6 +551,7 @@ fun SettingsScreen(vm: AppViewModel) {
     val update by vm.updateState.collectAsState()
     var showAbout by remember { mutableStateOf(false) }
     var showResetData by remember { mutableStateOf(false) }
+    var showResetCloud by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -600,9 +702,45 @@ fun SettingsScreen(vm: AppViewModel) {
                             modifier = Modifier.size(18.dp),
                         )
                     }
+                    HorizontalDivider(Modifier.padding(vertical = 10.dp), color = RevibeColors.OutlineSoft)
+                    val signedIn = account is com.revibe.account.AccountState.SignedIn
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = !vm.cloudResetBusy) {
+                                if (signedIn) showResetCloud = true else vm.openAuthModal()
+                            }
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Reset cloud data",
+                                style = RevibeType.bodyStrong,
+                                color = RevibeColors.Danger,
+                            )
+                            Text(
+                                if (signedIn) {
+                                    "Delete synced playlists, likes and history from this account"
+                                } else {
+                                    "Sign in to delete your synced cloud data"
+                                },
+                                style = RevibeType.caption,
+                                color = RevibeColors.TextSecondary,
+                            )
+                        }
+                        Icon(
+                            Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = RevibeColors.TextTertiary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "Your Supabase account and cloud library are never deleted. The Android app is not affected.",
+                        "Resetting app data never touches your account or cloud library, and the Android app is not affected. Reset cloud data keeps this computer's local library.",
                         style = RevibeType.caption,
                         color = RevibeColors.TextTertiary,
                     )
@@ -653,7 +791,7 @@ fun SettingsScreen(vm: AppViewModel) {
                             "• listening and search history, local file index\n" +
                             "• the saved sign-in session and cached account details\n" +
                             "• artwork, lyrics caches and downloaded update files\n\n" +
-                            "A fresh, empty library is created and ReVibe restarts. Your Supabase account and cloud data are not changed, and the Android app and other devices keep their own data.",
+                            "A fresh, empty library is created and ReVibe restarts. Your Supabase account and cloud library are not changed, and the Android app and other devices keep their own data. Use Reset cloud data to clear the synced copy.",
                         style = RevibeType.body,
                         color = RevibeColors.TextSecondary,
                     )
@@ -691,6 +829,59 @@ fun SettingsScreen(vm: AppViewModel) {
             }
         }
 
+        if (showResetCloud) {
+            Modal(
+                onDismiss = {
+                    if (!vm.cloudResetBusy) {
+                        showResetCloud = false
+                        vm.dismissCloudResetMessages()
+                    }
+                },
+            ) {
+                Column {
+                    Text("Reset cloud data?", style = RevibeType.heading, color = RevibeColors.TextPrimary)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "This permanently deletes the synced copy of your playlists, liked songs, saved albums, followed artists, listening history, searches, import batches and preferences from ReVibe Cloud. Your account and this computer's local library are kept. Other devices keep their local copies until their libraries change.",
+                        style = RevibeType.body,
+                        color = RevibeColors.TextSecondary,
+                    )
+                    vm.cloudResetError?.let {
+                        Spacer(Modifier.height(10.dp))
+                        Text(it, style = RevibeType.caption, color = RevibeColors.Danger)
+                    }
+                    vm.cloudResetNotice?.let {
+                        Spacer(Modifier.height(10.dp))
+                        Text(it, style = RevibeType.caption, color = RevibeColors.TextSecondary)
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RevibeButton(
+                            if (vm.cloudResetNotice != null) "Close" else "Cancel",
+                            {
+                                showResetCloud = false
+                                vm.dismissCloudResetMessages()
+                            },
+                            kind = ButtonKind.Ghost,
+                            enabled = !vm.cloudResetBusy,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        if (vm.cloudResetNotice == null) {
+                            RevibeButton(
+                                if (vm.cloudResetBusy) "Deleting…" else "Delete cloud data",
+                                vm::resetCloudData,
+                                enabled = !vm.cloudResetBusy,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         if (showAbout) {
             Modal(onDismiss = { showAbout = false }) {
                 Column {
@@ -703,7 +894,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "No DRM or paid access is bypassed. No cookies, tokens or credentials are extracted. No proprietary Spotify assets, binaries or source code are used or redistributed.",
+                        "No DRM or paid access is bypassed. YouTube uses anonymous sessions. Spotify playlist import, when you choose it, keeps only your own sp_dc session locally to read playlist metadata; it is never used for audio and is deleted on sign-out. That path relies on Spotify's private web-player interface and is subject to Spotify's Terms of Service. No proprietary Spotify assets, binaries or source code are redistributed.",
                         style = RevibeType.caption,
                         color = RevibeColors.TextTertiary,
                     )

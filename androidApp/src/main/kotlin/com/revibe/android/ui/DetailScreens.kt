@@ -87,6 +87,7 @@ import com.revibe.model.Album
 import com.revibe.model.PlaylistTrackEntry
 import com.revibe.model.Track
 import com.revibe.ui.AppViewModel
+import com.revibe.ui.components.SpotifyBadge
 import com.revibe.ui.theme.RevibeColors
 import com.revibe.ui.theme.RevibeType
 import java.io.File
@@ -555,6 +556,7 @@ fun PlaylistScreen(vm: AppViewModel) {
                             title = detail.playlist.name,
                             creator = creator,
                             creatorInitial = creator.take(1).uppercase(),
+                            spotify = detail.playlist.sourcePlatform == "spotify",
                             meta = buildString {
                                 append("Playlist")
                                 val withDuration = entries.count { it.track.durationMs > 0 }
@@ -970,6 +972,7 @@ private fun DetailHero(
     creator: String,
     creatorInitial: String,
     meta: String,
+    spotify: Boolean = false,
     cover: @Composable () -> Unit,
     actions: @Composable RowScope.() -> Unit,
     onCreatorClick: (() -> Unit)? = null,
@@ -990,6 +993,10 @@ private fun DetailHero(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (spotify) {
+                Spacer(Modifier.height(8.dp))
+                SpotifyBadge(size = 14.dp)
+            }
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(

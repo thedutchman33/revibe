@@ -28,6 +28,12 @@ class SettingsRepository(private val store: LibraryStore) {
                 ?.let(LayoutSpec::clampRight) ?: current.rightPanelWidth,
             autoplayEnabled = stored["autoplayEnabled"]?.toBooleanStrictOrNull() ?: current.autoplayEnabled,
             syncSearchHistory = stored["syncSearchHistory"]?.toBooleanStrictOrNull() ?: current.syncSearchHistory,
+            spotifyLinkDraft = stored["spotifyLinkDraft"] ?: current.spotifyLinkDraft,
+            pinnedPlaylistIds = stored["pinnedPlaylistIds"]
+                ?.split('\n')
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                ?: current.pinnedPlaylistIds,
         )
     }
 
@@ -41,6 +47,8 @@ class SettingsRepository(private val store: LibraryStore) {
             "rightPanelWidth",
             "autoplayEnabled",
             "syncSearchHistory",
+            "spotifyLinkDraft",
+            "pinnedPlaylistIds",
         )
     }
 
@@ -75,6 +83,18 @@ class SettingsRepository(private val store: LibraryStore) {
     suspend fun setSyncSearchHistory(enabled: Boolean) {
         _settings.value = _settings.value.copy(syncSearchHistory = enabled)
         store.setSetting("syncSearchHistory", enabled.toString())
+    }
+
+    /** Remembers the pasted Spotify link so it survives mode switches and relaunches. */
+    suspend fun setSpotifyLinkDraft(value: String) {
+        _settings.value = _settings.value.copy(spotifyLinkDraft = value)
+        store.setSetting("spotifyLinkDraft", value)
+    }
+
+    /** Persists the playlist pin set so the order survives relaunches. */
+    suspend fun setPinnedPlaylistIds(ids: Set<String>) {
+        _settings.value = _settings.value.copy(pinnedPlaylistIds = ids)
+        store.setSetting("pinnedPlaylistIds", ids.joinToString("\n"))
     }
 
     /** Persists both drag-resizable panels together to avoid a torn layout state. */

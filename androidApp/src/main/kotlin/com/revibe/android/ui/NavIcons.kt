@@ -21,12 +21,15 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
+import com.revibe.ui.components.SpotifyGlyphMark
 
 /** The Spotify-style bottom-bar marks. */
 internal enum class NavGlyph {
     HOME,
     SEARCH,
     LIBRARY,
+    SPOTIFY,
     SETTINGS,
 }
 
@@ -46,6 +49,10 @@ internal fun BottomNavGlyph(
         SettingsNavGlyph(selected, tint, modifier)
         return
     }
+    if (glyph == NavGlyph.SPOTIFY) {
+        SpotifyNavGlyph(selected, tint, modifier)
+        return
+    }
 
     val progress by animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
@@ -61,11 +68,35 @@ internal fun BottomNavGlyph(
                     NavGlyph.HOME -> drawHome(tint, progress)
                     NavGlyph.SEARCH -> drawSearch(tint, progress)
                     NavGlyph.LIBRARY -> drawLibrary(tint, progress)
-                    NavGlyph.SETTINGS -> Unit
+                    NavGlyph.SPOTIFY, NavGlyph.SETTINGS -> Unit
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SpotifyNavGlyph(
+    selected: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    // Same scale and colour transition as the drawn marks; the brand logo is
+    // replaced by its single-colour path so the nav tint applies.
+    val progress by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "bottom-nav-spotify",
+    )
+    Icon(
+        imageVector = SpotifyGlyphMark,
+        contentDescription = null,
+        tint = tint,
+        modifier = modifier.graphicsLayer {
+            scaleX = 0.94f + 0.06f * progress
+            scaleY = 0.94f + 0.06f * progress
+        },
+    )
 }
 
 @Composable

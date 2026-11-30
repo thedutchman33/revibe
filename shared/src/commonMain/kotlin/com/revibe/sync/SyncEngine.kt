@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Central account sync service. Local writes are already queued in SQLite; this
@@ -208,6 +209,17 @@ class SyncEngine(
         } finally {
             syncMutex.unlock()
         }
+    }
+
+    /** Wipes synced rows for the signed-in account, then drops local upload queue entries. */
+    suspend fun resetCloudData() {
+        if (!auth.isConfigured) throw SyncException(0, "Cloud sync is not configured in this build.")
+        if (auth.state.value !is AccountState.SignedIn) throw SyncException(401, "Sign in to delete cloud data.")
+        syncMutex.withLock {
+            api.deleteCloudData(auth.validSession())
+            store.clearSyncQueue()
+        }
+        refreshStatus()
     }
 
     suspend fun refreshStatus() {
@@ -498,15 +510,20 @@ class SyncEngine(
         if (!store.pendingFor(SyncEntityType.PREFERENCES, PREFERENCES_ID)) {
             api.pullPreferences(session)?.let { row ->
                 val current = settings.settings.value
+                // A server without the pinned-playlist migration returns no field.
+                // Leave this device's pins untouched in that case instead of clearing them.
+                val remotePins = row.pinned_playlist_ids?.toSet()
                 if (current.market != row.market ||
                     current.autoplayEnabled != row.autoplay_enabled ||
-                    current.syncSearchHistory != row.sync_search_history
+                    current.syncSearchHistory != row.sync_search_history ||
+                    (remotePins != null && current.pinnedPlaylistIds != remotePins)
                 ) {
                     store.applyRemotePreferences(
                         SyncedPreferences(
                             market = row.market,
                             autoplayEnabled = row.autoplay_enabled,
                             syncSearchHistory = row.sync_search_history,
+                            pinnedPlaylistIds = remotePins ?: current.pinnedPlaylistIds,
                             updatedAt = currentTimeMillis(),
                         ),
                     )

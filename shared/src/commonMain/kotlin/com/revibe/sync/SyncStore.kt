@@ -50,6 +50,9 @@ interface SyncStore {
     suspend fun applyRemoteSearch(sync: SyncedSearch)
     suspend fun applyRemotePreferences(preferences: SyncedPreferences)
 
+    /** Drops queued uploads after a deliberate cloud wipe so local rows are not re-sent. */
+    suspend fun clearSyncQueue()
+
     suspend fun syncCursor(key: String): String?
     suspend fun setSyncCursor(key: String, value: String)
     /** [pullStartedAt] becomes the next cursor so changes during the cycle are re-read. */

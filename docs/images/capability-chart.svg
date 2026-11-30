@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 430" width="900" height="430" role="img" aria-labelledby="chartTitle chartDesc">
+  <title id="chartTitle">Revibe capability status</title>
+  <desc id="chartDesc">Of 30 tracked capability areas, 22 are implemented, 2 are first pass, 5 are not shipped, and 1 is blocked.</desc>
+
+  <defs>
+    <radialGradient id="glow" cx="22%" cy="55%" r="65%">
+      <stop offset="0%" stop-color="#9be15d" stop-opacity="0.13"/>
+      <stop offset="100%" stop-color="#9be15d" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+  </defs>
+
+  <rect x="1" y="1" width="898" height="428" rx="18" fill="#0b1210" stroke="#26332e" stroke-width="1.5"/>
+  <rect x="1" y="1" width="898" height="428" rx="18" fill="url(#glow)"/>
+  <circle cx="236" cy="235" r="150" fill="#9be15d" opacity="0.08" filter="url(#soft)"/>
+
+  <text x="48" y="58" fill="#f2faef" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="23" font-weight="700">30 tracked capability areas</text>
+  <text x="48" y="86" fill="#96aa9f" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13.5">A snapshot of what ships today — not a roadmap score.</text>
+
+  <g transform="rotate(-90 236 235)" fill="none" stroke-width="42" stroke-linecap="butt">
+    <circle cx="236" cy="235" r="124" stroke="#9be15d" stroke-dasharray="568.35 210.76" stroke-dashoffset="0"/>
+    <circle cx="236" cy="235" r="124" stroke="#b69cff" stroke-dasharray="48.94 730.17" stroke-dashoffset="-571.35"/>
+    <circle cx="236" cy="235" r="124" stroke="#5f7a6c" stroke-dasharray="126.85 652.26" stroke-dashoffset="-623.29"/>
+    <circle cx="236" cy="235" r="124" stroke="#ff8a80" stroke-dasharray="22.97 756.14" stroke-dashoffset="-753.14"/>
+  </g>
+
+  <text x="236" y="227" text-anchor="middle" fill="#f5fff0" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="45" font-weight="700">73%</text>
+  <text x="236" y="252" text-anchor="middle" fill="#9db0a5" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13">implemented</text>
+
+  <g font-family="Segoe UI, Inter, Arial, sans-serif">
+    <circle cx="484" cy="156" r="7" fill="#9be15d"/>
+    <text x="504" y="162" fill="#eaffdf" font-size="17" font-weight="600">Implemented</text>
+    <text x="846" y="162" text-anchor="end" fill="#eaffdf" font-size="17" font-weight="700">22</text>
+
+    <circle cx="484" cy="216" r="7" fill="#b69cff"/>
+    <text x="504" y="222" fill="#eaffdf" font-size="17" font-weight="600">First pass</text>
+    <text x="846" y="222" text-anchor="end" fill="#eaffdf" font-size="17" font-weight="700">2</text>
+
+    <circle cx="484" cy="276" r="7" fill="#5f7a6c"/>
+    <text x="504" y="282" fill="#eaffdf" font-size="17" font-weight="600">Not shipped</text>
+    <text x="846" y="282" text-anchor="end" fill="#eaffdf" font-size="17" font-weight="700">5</text>
+
+    <circle cx="484" cy="336" r="7" fill="#ff8a80"/>
+    <text x="504" y="342" fill="#eaffdf" font-size="17" font-weight="600">Blocked</text>
+    <text x="846" y="342" text-anchor="end" fill="#eaffdf" font-size="17" font-weight="700">1</text>
+  </g>
+
+  <line x1="48" y1="374" x2="852" y2="374" stroke="#22332a" stroke-width="1"/>
+  <text x="48" y="400" fill="#7f9489" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12.5">24 of 30 paths work today. “First pass” means the path works but still has named gaps.</text>
+  <text x="852" y="400" text-anchor="end" fill="#9be15d" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12.5" font-weight="600">Revibe · status snapshot</text>
+</svg>

@@ -263,6 +263,24 @@ class SyncEngineTwoDeviceTest {
         assertEquals(listOf("private query"), b.store.searchHistory(10).map { it.query })
     }
 
+    @Test
+    fun `pinned playlists sync across devices`() = runBlocking {
+        val a = newDevice("user-a", "a@example.com", "A")
+        val playlist = a.store.createPlaylist("Pinned playlist")
+        a.settings.setPinnedPlaylistIds(setOf(playlist.id))
+        assertTrue(a.engine.syncNow())
+
+        val b = newDevice("user-a", "a@example.com", "B")
+        assertTrue(b.engine.syncNow())
+        assertEquals(listOf("Pinned playlist"), b.store.playlists().map { it.name })
+        assertEquals(setOf(playlist.id), b.settings.settings.value.pinnedPlaylistIds)
+
+        b.settings.setPinnedPlaylistIds(emptySet())
+        assertTrue(b.engine.syncNow())
+        assertTrue(a.engine.syncNow())
+        assertTrue(a.settings.settings.value.pinnedPlaylistIds.isEmpty())
+    }
+
     private suspend fun baseline(): Triple<Device, Device, Playlist> {
         val a = newDevice("user-a", "a@example.com", "A")
         val playlist = a.store.createPlaylist("Shared")

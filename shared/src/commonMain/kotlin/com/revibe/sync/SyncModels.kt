@@ -122,6 +122,7 @@ data class SyncedPreferences(
     val market: String,
     val autoplayEnabled: Boolean,
     val syncSearchHistory: Boolean,
+    val pinnedPlaylistIds: Set<String> = emptySet(),
     val updatedAt: Long,
 )
 

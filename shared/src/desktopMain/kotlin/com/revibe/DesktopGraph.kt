@@ -23,7 +23,6 @@ import com.revibe.playback.DesktopPlaybackEngineFactory
 import com.revibe.playback.DesktopTrackStreamResolver
 import com.revibe.playback.PlaybackSessionRepository
 import com.revibe.playback.PlayerController
-import com.revibe.platform.DesktopImportFilePicker
 import com.revibe.platform.SwingFolderPicker
 import com.revibe.provider.ArtworkResolver
 import com.revibe.provider.DeezerArtworkProvider
@@ -32,6 +31,11 @@ import com.revibe.recommendation.AutoplayService
 import com.revibe.RevibeBuildInfo
 import com.revibe.recommendation.InnerTubeNativeQueueProvider
 import com.revibe.settings.SettingsRepository
+import com.revibe.spotify.SpotifyClient
+import com.revibe.spotify.SpotifyConfig
+import com.revibe.spotify.SpotifyImportManager
+import com.revibe.spotify.SpotifyLinkImporter
+import com.revibe.spotify.WindowsSpotifyBrowserLogin
 import com.revibe.sync.CloudSyncApi
 import com.revibe.sync.SyncEngine
 import com.revibe.update.FileUpdateStateStore
@@ -155,6 +159,12 @@ fun createDesktopGraph(): AppGraph {
         knowledge = WikipediaArtistKnowledge(http),
     )
     val imports = ImportRepository(catalog = catalog, library = library, store = store)
+    val spotify = SpotifyImportManager(
+        clientFactory = { SpotifyClient.create(SpotifyConfig(engineFactory = CIO)) },
+        loadStoredSession = { store.getSetting("spotifySession") },
+        saveStoredSession = { store.setSetting("spotifySession", it) },
+    )
+    val spotifyLink = SpotifyLinkImporter(http)
     val autoplay = AutoplayService(
         provider = InnerTubeNativeQueueProvider(
             youtube = youtube,
@@ -272,8 +282,10 @@ fun createDesktopGraph(): AppGraph {
         updates = updates,
         local = local,
         folderPicker = SwingFolderPicker(),
-        importFilePicker = DesktopImportFilePicker(),
         imports = imports,
+        spotify = spotify,
+        spotifyLink = spotifyLink,
+        spotifyBrowserLogin = WindowsSpotifyBrowserLogin(),
         io = io,
         appScope = appScope,
         platformName = platformName,

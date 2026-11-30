@@ -62,14 +62,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             RevibeAndroidApp(app.viewModel)
         }
-        // Neither the media session nor permission prompts are needed to paint
-        // the first frame; keep them off the cold-start critical path.
-        window.decorView.post {
-            startService(Intent(this, RevibePlaybackService::class.java))
-        }
         // Let the first Home frame settle before interrupting it with two system
         // permission dialogs; the prompts are still shown on every first run.
         window.decorView.postDelayed({ requestRuntimePermissions() }, 2500)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // The system may stop the media session while Revibe sits paused in the
+        // background. Restore it whenever the app returns, not only on cold start;
+        // otherwise later playback runs without a foreground service and the OS
+        // can freeze it when the screen turns off.
+        startService(Intent(this, RevibePlaybackService::class.java))
     }
 
     override fun onNewIntent(intent: Intent) {

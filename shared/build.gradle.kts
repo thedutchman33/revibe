@@ -168,6 +168,22 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
     dependsOn(generateRevibeBuildInfo)
 }
 
+// Focused Spotify suite: public link import, account sign-in/session, and the
+// desktop helper contract. The live tests skip unless their env vars are set.
+tasks.register<Test>("spotifyTest") {
+    group = "verification"
+    description = "Runs the Spotify import and sign-in tests."
+    val testCompilation = kotlin.targets.getByName("desktop").compilations.getByName("test")
+    dependsOn(testCompilation.compileTaskProvider)
+    testClassesDirs = testCompilation.output.classesDirs
+    classpath = (testCompilation.runtimeDependencyFiles ?: files()) + testCompilation.output.classesDirs
+    filter { includeTestsMatching("com.revibe.spotify.*") }
+    testLogging {
+        events("passed", "skipped", "failed")
+        showStandardStreams = true
+    }
+}
+
 // GitHub's datacenter IPs are currently served SABR-only YouTube responses. These
 // four checks assert that progressive MP4/AAC is available, so a datacenter run
 // would fail on the catalog's transport policy rather than on Revibe. Release CI

@@ -1,0 +1,132 @@
+=== locked 8min chunk 1 12:56:25 ===
+12:56:25 state=PlaybackState {state=PLAYING(3), position=93867, buffered position=111681, speed=1.0, updated=629673851, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+12:56:56 state=PlaybackState {state=PLAYING(3), position=124106, buffered position=172181, speed=1.0, updated=629704287, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Awake
+12:57:26 state=PlaybackState {state=PLAYING(3), position=154241, buffered position=172181, speed=1.0, updated=629734418, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+12:57:57 state=PlaybackState {state=PLAYING(3), position=184423, buffered position=215061, speed=1.0, updated=629764467, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+12:58:27 state=PlaybackState {state=PLAYING(3), position=0, buffered position=2781, speed=1.0, updated=629796461, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+12:58:58 state=PlaybackState {state=PLAYING(3), position=29746, buffered position=60181, speed=1.0, updated=629826586, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+12:59:28 state=PlaybackState {state=PLAYING(3), position=59982, buffered position=114801, speed=1.0, updated=629856719, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+12:59:59 state=PlaybackState {state=PLAYING(3), position=91126, buffered position=116641, speed=1.0, updated=629887994, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:00:30 state=PlaybackState {state=PLAYING(3), position=122822, buffered position=152061, speed=1.0, updated=629919449, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:01:00 state=PlaybackState {state=PLAYING(3), position=0, buffered position=2381, speed=1.0, updated=629949548, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:01:31 state=PlaybackState {state=PLAYING(3), position=29863, buffered position=60421, speed=1.0, updated=629979660, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:02:01 state=PlaybackState {state=PLAYING(3), position=56985, buffered position=113281, speed=1.0, updated=630006775, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:02:32 state=PlaybackState {state=PLAYING(3), position=90164, buffered position=118581, speed=1.0, updated=630039852, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:03:02 state=PlaybackState {state=PLAYING(3), position=121804, buffered position=178641, speed=1.0, updated=630071641, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:03:33 state=PlaybackState {state=PLAYING(3), position=151853, buffered position=178641, speed=1.0, updated=630101754, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:04:04 state=PlaybackState {state=PLAYING(3), position=181792, buffered position=234021, speed=1.0, updated=630131729, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+=== locked 8min chunk 2 13:04:58 ===
+13:04:58 state=PlaybackState {state=PLAYING(3), position=2840, buffered position=7961, speed=1.0, updated=630188172, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:05:29 state=PlaybackState {state=PLAYING(3), position=32727, buffered position=67321, speed=1.0, updated=630218280, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:05:59 state=PlaybackState {state=PLAYING(3), position=61966, buffered position=119841, speed=1.0, updated=630247304, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Awake
+13:06:31 state=PlaybackState {state=PLAYING(3), position=95046, buffered position=119841, speed=1.0, updated=630280409, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:07:02 state=PlaybackState {state=PLAYING(3), position=126066, buffered position=178561, speed=1.0, updated=630311600, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Awake
+13:07:33 state=PlaybackState {state=PLAYING(3), position=156230, buffered position=178561, speed=1.0, updated=630341731, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:08:04 state=PlaybackState {state=PLAYING(3), position=187742, buffered position=239521, speed=1.0, updated=630373289, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:08:34 state=PlaybackState {state=PLAYING(3), position=218080, buffered position=239521, speed=1.0, updated=630403409, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:09:05 state=PlaybackState {state=PLAYING(3), position=0, buffered position=2061, speed=1.0, updated=630433053, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:09:36 state=PlaybackState {state=PLAYING(3), position=32891, buffered position=68641, speed=1.0, updated=630466172, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:10:07 state=PlaybackState {state=PLAYING(3), position=62120, buffered position=117461, speed=1.0, updated=630495585, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:10:37 state=PlaybackState {state=PLAYING(3), position=92338, buffered position=117461, speed=1.0, updated=630525695, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:11:08 state=PlaybackState {state=PLAYING(3), position=123657, buffered position=156021, speed=1.0, updated=630556940, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:11:39 state=PlaybackState {state=STOPPED(1), position=156023, buffered position=156021, speed=0.0, updated=630589310, actions=7340029, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:12:10 state=PlaybackState {state=PLAYING(3), position=26761, buffered position=54981, speed=1.0, updated=630617304, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:12:40 state=PlaybackState {state=PLAYING(3), position=57000, buffered position=112421, speed=1.0, updated=630647386, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+=== locked 8min chunk 3 13:13:21 ===
+13:13:21 state=PlaybackState {state=PLAYING(3), position=98784, buffered position=118301, speed=1.0, updated=630689266, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:13:52 state=PlaybackState {state=PLAYING(3), position=130620, buffered position=178421, speed=1.0, updated=630721007, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:14:23 state=PlaybackState {state=PLAYING(3), position=160702, buffered position=178421, speed=1.0, updated=630751130, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:14:54 state=PlaybackState {state=PLAYING(3), position=193583, buffered position=238701, speed=1.0, updated=630783964, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:15:24 state=PlaybackState {state=PLAYING(3), position=223671, buffered position=238701, speed=1.0, updated=630814068, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:15:55 state=PlaybackState {state=PLAYING(3), position=253639, buffered position=262581, speed=1.0, updated=630844244, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:16:26 state=PlaybackState {state=PLAYING(3), position=20716, buffered position=41801, speed=1.0, updated=630875559, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:16:57 state=PlaybackState {state=PLAYING(3), position=51012, buffered position=101541, speed=1.0, updated=630905667, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:17:27 state=PlaybackState {state=PLAYING(3), position=80346, buffered position=117941, speed=1.0, updated=630934997, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:17:58 state=PlaybackState {state=PLAYING(3), position=112272, buffered position=177821, speed=1.0, updated=630966920, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:18:29 state=PlaybackState {state=PLAYING(3), position=142183, buffered position=177821, speed=1.0, updated=630997019, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:18:59 state=PlaybackState {state=PLAYING(3), position=174831, buffered position=231501, speed=1.0, updated=631029625, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:19:30 state=PlaybackState {state=PLAYING(3), position=204958, buffered position=231501, speed=1.0, updated=631059711, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:20:01 state=PlaybackState {state=PLAYING(3), position=2822, buffered position=7801, speed=1.0, updated=631090490, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:20:32 state=PlaybackState {state=PLAYING(3), position=32755, buffered position=67841, speed=1.0, updated=631120586, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:21:02 state=PlaybackState {state=PLAYING(3), position=63109, buffered position=110381, speed=1.0, updated=631150982, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+=== locked 8min chunk 4 13:21:46 ===
+13:21:46 state=PlaybackState {state=PLAYING(3), position=107376, buffered position=165881, speed=1.0, updated=631195205, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:22:16 state=PlaybackState {state=PLAYING(3), position=137475, buffered position=165881, speed=1.0, updated=631225351, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:22:47 state=PlaybackState {state=PLAYING(3), position=169091, buffered position=185321, speed=1.0, updated=631256764, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:23:18 state=PlaybackState {state=PLAYING(3), position=11719, buffered position=25941, speed=1.0, updated=631286415, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:23:49 state=PlaybackState {state=PLAYING(3), position=41957, buffered position=85121, speed=1.0, updated=631316510, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:24:20 state=PlaybackState {state=PLAYING(3), position=73467, buffered position=117501, speed=1.0, updated=631348209, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:24:50 state=PlaybackState {state=PLAYING(3), position=105326, buffered position=170881, speed=1.0, updated=631380098, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:25:21 state=PlaybackState {state=PLAYING(3), position=135624, buffered position=177441, speed=1.0, updated=631410323, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:25:52 state=PlaybackState {state=PLAYING(3), position=165666, buffered position=215961, speed=1.0, updated=631440215, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:26:23 state=PlaybackState {state=PLAYING(3), position=195631, buffered position=215961, speed=1.0, updated=631470318, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:26:53 state=PlaybackState {state=PLAYING(3), position=8865, buffered position=17381, speed=1.0, updated=631500927, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:27:24 state=PlaybackState {state=PAUSED(2), position=29836, buffered position=82401, speed=0.0, updated=631534014, actions=7340029, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Awake
+13:27:55 state=PlaybackState {state=PLAYING(3), position=42370, buffered position=117281, speed=1.0, updated=631563339, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:28:26 state=PlaybackState {state=PLAYING(3), position=75501, buffered position=117281, speed=1.0, updated=631596415, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:28:57 state=PlaybackState {state=PLAYING(3), position=105471, buffered position=172001, speed=1.0, updated=631626386, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep
+13:29:28 state=PlaybackState {state=PLAYING(3), position=135425, buffered position=177621, speed=1.0, updated=631656389, actions=7340027, custom actions=[], active item id=0, error=null
+isForeground=true mWakefulness=Asleep

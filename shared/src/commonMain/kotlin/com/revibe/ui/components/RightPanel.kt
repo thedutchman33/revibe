@@ -56,6 +56,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -624,17 +625,18 @@ private fun LyricsTab(vm: AppViewModel, onClose: () -> Unit) {
                 }
                 val position = state.positionMs + vm.lyricsOffsetMs
                 val activeIndex = if (lyrics.hasTimestamps) {
-                    lines.indexOfLast { it.timeMs <= position }
+                    lines.indexOfLast { it.timeMs <= position }.coerceAtLeast(0)
                 } else {
                     -1
                 }
                 val listState = rememberLazyListState()
-
-                LaunchedEffect(activeIndex, lyrics) {
-                    if (activeIndex >= 0 && state.isPlaying) {
-                        runCatching { listState.animateScrollToItem(activeIndex.coerceAtLeast(0)) }
-                    }
-                }
+                // Centre the active line; the leading spacer is item 0.
+                LyricsAutoScroll(
+                    listState = listState,
+                    listIndex = activeIndex + 1,
+                    // Keep the current line centered even when paused or seeking.
+                    enabled = lyrics.hasTimestamps,
+                )
 
                 val creditUrl = when {
                     lyrics.source.startsWith("lrc.red") -> "https://lrc.red"
@@ -702,24 +704,50 @@ private fun LyricsTab(vm: AppViewModel, onClose: () -> Unit) {
                             iconSize = 14.dp,
                         )
                     }
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 28.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp),
-                    ) {
-                        itemsIndexed(lines) { index, line ->
-                            val isActive = index == activeIndex
-                            val passed = lyrics.hasTimestamps && index < activeIndex
-                            LyricLineView(
-                                line = line,
-                                isActive = isActive,
-                                passed = passed,
-                                positionMs = position,
-                                wordSynced = lyrics.wordSynced,
-                            )
+                    Box(Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            item { Spacer(Modifier.fillParentMaxHeight(0.5f)) }
+                            itemsIndexed(lines) { index, line ->
+                                val isActive = index == activeIndex
+                                val passed = lyrics.hasTimestamps && index < activeIndex
+                                LyricLineView(
+                                    line = line,
+                                    isActive = isActive,
+                                    passed = passed,
+                                    positionMs = position,
+                                    wordSynced = lyrics.wordSynced,
+                                )
+                            }
+                            item { Spacer(Modifier.fillParentMaxHeight(0.5f)) }
                         }
-                        item { Spacer(Modifier.height(80.dp)) }
+                        // Same edge fades as the mobile lyrics view.
+                        Box(
+                            Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(RevibeColors.Surface, RevibeColors.Surface.copy(alpha = 0f)),
+                                    ),
+                                ),
+                        )
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(90.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(RevibeColors.Surface.copy(alpha = 0f), RevibeColors.Surface),
+                                    ),
+                                ),
+                        )
                     }
                 }
             }
@@ -735,14 +763,21 @@ private fun LyricLineView(
     positionMs: Long,
     wordSynced: Boolean,
 ) {
-    val baseColor = when {
-        isActive -> RevibeColors.TextPrimary
-        passed -> RevibeColors.TextTertiary.copy(alpha = 0.7f)
-        else -> RevibeColors.TextSecondary.copy(alpha = 0.55f)
+    // The active line grows and brightens over the same 240 ms as mobile.
+    val emphasis by animateFloatAsState(
+        targetValue = if (isActive) 1f else 0f,
+        animationSpec = tween(durationMillis = 240),
+        label = "desktop-lyric-emphasis",
+    )
+    val idleColor = if (passed) {
+        RevibeColors.TextTertiary.copy(alpha = 0.7f)
+    } else {
+        RevibeColors.TextSecondary.copy(alpha = 0.62f)
     }
+    val baseColor = lerp(idleColor, RevibeColors.TextPrimary, emphasis)
     val style = RevibeType.body.copy(
-        fontSize = if (isActive) 19.sp else 17.sp,
-        lineHeight = if (isActive) 28.sp else 25.sp,
+        fontSize = (17f + 3f * emphasis).sp,
+        lineHeight = (24f + 4f * emphasis).sp,
         fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
     )
     if (wordSynced && isActive && line.words.isNotEmpty()) {

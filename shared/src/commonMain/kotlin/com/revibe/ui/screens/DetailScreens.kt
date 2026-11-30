@@ -85,6 +85,7 @@ import com.revibe.ui.components.CaptionLabel
 import com.revibe.ui.components.EmptyState
 import com.revibe.ui.components.HDivider
 import com.revibe.ui.components.IconAction
+import com.revibe.ui.components.SpotifyBadge
 import com.revibe.ui.components.MediaCard
 import com.revibe.ui.components.Modal
 import com.revibe.ui.components.RevibeButton
@@ -277,6 +278,7 @@ private fun CollectionHeader(
     playing: Boolean,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
+    spotify: Boolean = false,
     onCreatorClick: (() -> Unit)? = null,
     fallbackTint: Color? = null,
     coverBrush: Brush? = null,
@@ -351,11 +353,17 @@ private fun CollectionHeader(
                     Modifier.height(coverSize).weight(1f),
                     verticalArrangement = Arrangement.Bottom,
                 ) {
-                    Text(
-                        kind,
-                        style = RevibeType.caption.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                        color = RevibeColors.TextPrimary.copy(alpha = 0.9f),
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            kind,
+                            style = RevibeType.caption.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                            color = RevibeColors.TextPrimary.copy(alpha = 0.9f),
+                        )
+                        if (spotify) SpotifyBadge(size = 12.dp)
+                    }
                     Spacer(Modifier.height(8.dp))
                     Text(
                         title,
@@ -997,6 +1005,7 @@ private fun PlaylistHeader(
         playing = playing,
         onPlay = onPlay,
         onShuffle = onShuffle,
+        spotify = detail.playlist.sourcePlatform == "spotify",
         actions = {
             PlaylistActionIcon(Icons.Rounded.PersonAdd, "Add songs", onAddSongs)
             Box {

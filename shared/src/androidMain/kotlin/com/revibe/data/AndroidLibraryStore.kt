@@ -10,6 +10,7 @@ import com.revibe.imports.ImportBatchRecord
 import com.revibe.imports.ImportHistoryItem
 import com.revibe.imports.ImportStore
 import com.revibe.imports.ImportedPlaylistResult
+import com.revibe.imports.SavedMatch
 import com.revibe.imports.SearchImportRow
 import com.revibe.imports.UndoImportResult
 import com.revibe.library.LibraryStore
@@ -276,6 +277,7 @@ class AndroidLibraryStore(
         trackCount = runCatching { getInt(getColumnIndexOrThrow("track_count")) }.getOrDefault(0),
         artworkUrl = runCatching { getStringOrNull("artwork") }.getOrNull(),
         coverUrl = runCatching { getStringOrNull("cover_url") }.getOrNull(),
+        sourcePlatform = runCatching { getStringOrNull("source_platform") }.getOrNull(),
     )
 
     override suspend fun playlists(): List<Playlist> = withDb { db ->
@@ -285,7 +287,10 @@ class AndroidLibraryStore(
                    COALESCE(NULLIF(p.cover_url, ''),
                        (SELECT t.artwork_url FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
                         WHERE pt.playlist_id = p.id AND t.artwork_url IS NOT NULL AND t.artwork_url <> ''
-                        ORDER BY pt.position LIMIT 1)) AS artwork
+                        ORDER BY pt.position LIMIT 1)) AS artwork,
+                   (SELECT ir.source_platform FROM import_records ir
+                    WHERE ir.entity_type = 'playlist' AND ir.local_id = p.id
+                    ORDER BY ir.imported_at DESC LIMIT 1) AS source_platform
             FROM playlists p ORDER BY p.updated_at DESC
             """.trimIndent(),
             null,
@@ -299,7 +304,10 @@ class AndroidLibraryStore(
                    COALESCE(NULLIF(p.cover_url, ''),
                        (SELECT t.artwork_url FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
                         WHERE pt.playlist_id = p.id AND t.artwork_url IS NOT NULL AND t.artwork_url <> ''
-                        ORDER BY pt.position LIMIT 1)) AS artwork
+                        ORDER BY pt.position LIMIT 1)) AS artwork,
+                   (SELECT ir.source_platform FROM import_records ir
+                    WHERE ir.entity_type = 'playlist' AND ir.local_id = p.id
+                    ORDER BY ir.imported_at DESC LIMIT 1) AS source_platform
             FROM playlists p WHERE p.id = ?
             """.trimIndent(),
             arrayOf(playlistId),
@@ -495,7 +503,10 @@ class AndroidLibraryStore(
                    (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id) AS track_count,
                    COALESCE(NULLIF(p.cover_url, ''),
                        (SELECT t.artwork_url FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
-                        WHERE pt.playlist_id = p.id AND t.artwork_url IS NOT NULL LIMIT 1)) AS artwork
+                        WHERE pt.playlist_id = p.id AND t.artwork_url IS NOT NULL LIMIT 1)) AS artwork,
+                   (SELECT ir.source_platform FROM import_records ir
+                    WHERE ir.entity_type = 'playlist' AND ir.local_id = p.id
+                    ORDER BY ir.imported_at DESC LIMIT 1) AS source_platform
             FROM playlists p JOIN playlist_plays pp ON pp.playlist_id = p.id
             ORDER BY pp.played_at DESC LIMIT ?
             """.trimIndent(),
@@ -934,6 +945,64 @@ class AndroidLibraryStore(
         ).use { if (it.moveToFirst()) it.getString(0) else null }
     }
 
+    override suspend fun savedMatches(sourcePlatform: String, keys: List<String>): Map<String, SavedMatch> =
+        withDb { db ->
+            val result = mutableMapOf<String, SavedMatch>()
+            keys.distinct().chunked(400).forEach { chunk ->
+                val placeholders = chunk.joinToString(",") { "?" }
+                db.rawQuery(
+                    "SELECT * FROM spotify_matches WHERE source_platform = ? AND source_key IN ($placeholders)",
+                    arrayOf(sourcePlatform, *chunk.toTypedArray()),
+                ).use { rows ->
+                    while (rows.moveToNext()) {
+                        val saved =
+                            SavedMatch(
+                                sourceKey = rows.getString(rows.getColumnIndexOrThrow("source_key")),
+                                track =
+                                    Track(
+                                        id = rows.getString(rows.getColumnIndexOrThrow("video_id")),
+                                        title = rows.getString(rows.getColumnIndexOrThrow("title")),
+                                        artist = rows.getString(rows.getColumnIndexOrThrow("artist")),
+                                        album = rows.getString(rows.getColumnIndexOrThrow("album")),
+                                        durationMs = rows.getLong(rows.getColumnIndexOrThrow("duration_ms")),
+                                        artworkUrl = rows.getString(rows.getColumnIndexOrThrow("artwork_url")),
+                                        source = MusicSourceId.YOUTUBE_MUSIC,
+                                    ),
+                                confidence = rows.getFloat(rows.getColumnIndexOrThrow("confidence")),
+                                note = rows.getString(rows.getColumnIndexOrThrow("note")) ?: "",
+                            )
+                        result[saved.sourceKey] = saved
+                    }
+                }
+            }
+            result
+        }
+
+    override suspend fun saveMatches(sourcePlatform: String, matches: List<SavedMatch>) = withDb { db ->
+        val now = System.currentTimeMillis()
+        matches.forEach { match ->
+            db.insertWithOnConflict(
+                "spotify_matches",
+                null,
+                ContentValues().apply {
+                    put("source_platform", sourcePlatform)
+                    put("source_key", match.sourceKey)
+                    put("video_id", match.track.id)
+                    put("title", match.track.title)
+                    put("artist", match.track.artist)
+                    put("album", match.track.album)
+                    put("duration_ms", match.track.durationMs)
+                    put("artwork_url", match.track.artworkUrl)
+                    put("confidence", match.confidence)
+                    put("note", match.note)
+                    put("updated_at", now)
+                },
+                SQLiteDatabase.CONFLICT_REPLACE,
+            )
+        }
+        Unit
+    }
+
     override suspend fun recordImportBatch(batch: ImportBatchRecord) = withDb { db ->
         db.insertWithOnConflict(
             "import_batches",
@@ -1031,8 +1100,19 @@ class AndroidLibraryStore(
         tracks: List<Track>,
     ): ImportedPlaylistResult = withDb { db ->
         val existing = db.importRecord(sourcePlatform, sourceId, "playlist")
-        if (existing != null) {
+        // A deleted playlist leaves its import record behind. If the playlist
+        // is gone, clear the stale records and build it again.
+        val existingStillExists = existing != null &&
+            db.rawQuery("SELECT 1 FROM playlists WHERE id = ?", arrayOf(existing)).use { it.moveToFirst() }
+        if (existing != null && existingStillExists) {
             return@withDb ImportedPlaylistResult(existing, alreadyImported = true, tracksAdded = 0, duplicatesSkipped = 0)
+        }
+        if (existing != null) {
+            db.delete(
+                "import_records",
+                "source_platform = ? AND (source_id = ? OR source_id LIKE ?)",
+                arrayOf(sourcePlatform, sourceId, "$sourceId#%"),
+            )
         }
         val now = System.currentTimeMillis()
         val playlistId = UUID.randomUUID().toString()
@@ -1553,6 +1633,10 @@ class AndroidLibraryStore(
             market = value("market", "IN"),
             autoplayEnabled = value("autoplayEnabled", "true").toBooleanStrictOrNull() ?: true,
             syncSearchHistory = value("syncSearchHistory", "false").toBooleanStrictOrNull() ?: false,
+            pinnedPlaylistIds = value("pinnedPlaylistIds", "")
+                .split('\n')
+                .filter { it.isNotBlank() }
+                .toSet(),
             updatedAt = System.currentTimeMillis(),
         )
     }
@@ -1716,11 +1800,18 @@ class AndroidLibraryStore(
         Unit
     }
 
+    override suspend fun clearSyncQueue() = withDb { db ->
+        db.delete("sync_outbox", null, null)
+        db.delete("sync_tombstones", null, null)
+        Unit
+    }
+
     override suspend fun applyRemotePreferences(preferences: SyncedPreferences) = withDb { db ->
         listOf(
             "market" to preferences.market,
             "autoplayEnabled" to preferences.autoplayEnabled.toString(),
             "syncSearchHistory" to preferences.syncSearchHistory.toString(),
+            "pinnedPlaylistIds" to preferences.pinnedPlaylistIds.joinToString("\n"),
         ).forEach { (key, value) ->
             db.insertWithOnConflict(
                 "settings",
@@ -1803,7 +1894,7 @@ class AndroidLibraryStore(
         Unit
     }
 
-    private class Helper(context: Context) : SQLiteOpenHelper(context, "revibe.db", null, 2) {
+    private class Helper(context: Context) : SQLiteOpenHelper(context, "revibe.db", null, 3) {
         init {
             setWriteAheadLoggingEnabled(true)
         }
@@ -1820,6 +1911,9 @@ class AndroidLibraryStore(
             if (oldVersion < 2) {
                 db.execSQL("ALTER TABLE playlists ADD COLUMN cover_url TEXT")
             }
+            if (oldVersion < 3) {
+                db.execSQL(MATCH_SCHEMA)
+            }
         }
 
         override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
@@ -1827,12 +1921,22 @@ class AndroidLibraryStore(
 
     private companion object {
         const val PREFERENCES_ID = "preferences"
-        val SYNCED_SETTINGS = setOf("market", "autoplayEnabled", "syncSearchHistory")
+        val SYNCED_SETTINGS = setOf("market", "autoplayEnabled", "syncSearchHistory", "pinnedPlaylistIds")
 
         /**
          * The desktop schema at v5 plus the provenance columns import and sync
          * need. Android installs start here; there is no migration ladder.
          */
+        val MATCH_SCHEMA = """
+            CREATE TABLE IF NOT EXISTS spotify_matches (
+                source_platform TEXT NOT NULL, source_key TEXT NOT NULL,
+                video_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL,
+                album TEXT NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0, artwork_url TEXT,
+                confidence REAL NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
+                updated_at INTEGER NOT NULL, PRIMARY KEY(source_platform, source_key)
+            )
+            """.trimIndent()
+
         val SCHEMA = listOf(
             """
             CREATE TABLE IF NOT EXISTS tracks (
@@ -1917,6 +2021,7 @@ class AndroidLibraryStore(
                 UNIQUE(source_platform, fingerprint)
             )
             """.trimIndent(),
+            MATCH_SCHEMA,
             """
             CREATE TABLE IF NOT EXISTS import_records (
                 source_platform TEXT NOT NULL, source_id TEXT NOT NULL, entity_type TEXT NOT NULL,

@@ -57,7 +57,10 @@ class SkiaArtworkLoader(
         }
 
         return try {
-            val bytes = withContext(Dispatchers.IO) { readBytes(url) } ?: return null
+            // readBytes suspends on the network. Wrapping it in runBlocking on an
+            // IO thread (the old implementation) could park every IO worker and
+            // starve the database queue for the whole app.
+            val bytes = readBytes(url) ?: return null
             var artwork = withContext(Dispatchers.Default) { decode(bytes) }
             if (artwork == null && !url.startsWith("file:")) {
                 // A truncated or stale cache entry must not permanently break
@@ -75,21 +78,23 @@ class SkiaArtworkLoader(
         }
     }
 
-    private fun readBytes(url: String): ByteArray? {
+    private suspend fun readBytes(url: String): ByteArray? {
         if (url.startsWith("file:")) {
-            return runCatching { File(URI(url)).readBytes() }.getOrNull()
+            return withContext(Dispatchers.IO) {
+                runCatching { File(URI(url)).readBytes() }.getOrNull()
+            }
         }
         cacheFile(url).takeIf { it.isFile }?.let { cached ->
-            runCatching { cached.readBytes() }.getOrNull()?.let { return it }
+            withContext(Dispatchers.IO) {
+                runCatching { cached.readBytes() }.getOrNull()
+            }?.let { return it }
         }
         for (candidate in artworkLoadCandidates(url)) {
-            val bytes = runCatching {
-                val response: HttpResponse = kotlinx.coroutines.runBlocking { client.get(candidate) }
-                if (!response.status.isSuccess()) return@runCatching null
-                kotlinx.coroutines.runBlocking { response.body<ByteArray>() }
-            }.getOrNull() ?: continue
+            val response: HttpResponse = runCatching { client.get(candidate) }.getOrNull() ?: continue
+            if (!response.status.isSuccess()) continue
+            val bytes = runCatching { response.body<ByteArray>() }.getOrNull() ?: continue
             if (bytes.isEmpty()) continue
-            writeCache(url, bytes)
+            withContext(Dispatchers.IO) { writeCache(url, bytes) }
             return bytes
         }
         return null

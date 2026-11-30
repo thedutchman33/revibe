@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -75,8 +76,7 @@ import com.revibe.ui.screens.AccountScreen
 import com.revibe.ui.screens.AlbumScreen
 import com.revibe.ui.screens.ArtistScreen
 import com.revibe.ui.screens.HomeScreen
-import com.revibe.ui.screens.PlaylistImportScreen
-import com.revibe.ui.screens.SpotifyImportScreen
+import com.revibe.ui.screens.SpotifyAccountScreen
 import com.revibe.ui.screens.LibraryScreen
 import com.revibe.ui.screens.LikedScreen
 import com.revibe.ui.screens.LocalScreen
@@ -184,8 +184,7 @@ fun RevibeApp(
                                     Route.Local -> LocalScreen(vm)
                                     Route.Settings -> SettingsScreen(vm)
                                     Route.Account -> AccountScreen(vm)
-                                    Route.ImportPlaylist -> PlaylistImportScreen(vm)
-                                    Route.SpotifyImport -> SpotifyImportScreen(vm)
+                                    Route.SpotifyAccount -> SpotifyAccountScreen(vm)
                                     is Route.AlbumRoute -> AlbumScreen(vm)
                                     is Route.ArtistRoute -> ArtistScreen(vm)
                                     is Route.PlaylistRoute -> PlaylistScreen(vm)
@@ -252,6 +251,27 @@ fun RevibeApp(
                 }
                 vm.addToPlaylistTrack?.let { track ->
                     AddToPlaylistModal(vm, track)
+                }
+                vm.playlistPendingDelete?.let { playlist ->
+                    Modal(onDismiss = vm::cancelPlaylistDelete) {
+                        Column {
+                            Text("Delete this playlist?", style = RevibeType.heading, color = RevibeColors.TextPrimary)
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "\u201C${playlist.name}\u201D will be removed from your library. The music itself is not deleted.",
+                                style = RevibeType.body,
+                                color = RevibeColors.TextSecondary,
+                            )
+                            Spacer(Modifier.height(18.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.align(Alignment.End),
+                            ) {
+                                RevibeButton("Cancel", vm::cancelPlaylistDelete, kind = ButtonKind.Ghost)
+                                RevibeButton("Delete", vm::confirmDeletePlaylist)
+                            }
+                        }
+                    }
                 }
                 AccountAuthModal(vm)
                 if (vm.nowPlayingExpanded && player.current != null) {
@@ -353,22 +373,20 @@ private fun CreatePlaylistModal(vm: AppViewModel) {
             Text(if (naming) "Create playlist" else "New playlist", style = RevibeType.heading, color = RevibeColors.TextPrimary)
             Spacer(Modifier.height(4.dp))
             Text(
-                if (naming) "Give it a name. You can add tracks from any menu." else "Start a fresh playlist or bring one in from another service.",
+                if (naming) "Give it a name. You can add tracks from any menu." else "Start with an empty playlist and add tracks yourself.",
                 style = RevibeType.caption,
                 color = RevibeColors.TextSecondary,
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(if (naming) 14.dp else 18.dp))
             if (!naming) {
-                PlaylistChoice(
-                    title = "Create playlist",
-                    subtitle = "Start with an empty playlist and add tracks yourself.",
-                ) { naming = true }
-                Spacer(Modifier.height(8.dp))
-                PlaylistChoice(
-                    title = "Import playlist",
-                    subtitle = "Use TuneMyMusic or import a CSV, TXT, M3U or XSPF export.",
-                ) { vm.beginPlaylistImport() }
-                Spacer(Modifier.height(18.dp))
+                RevibeButton(
+                    text = "Create playlist",
+                    onClick = { naming = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    icon = Icons.Rounded.Add,
+                    centered = true,
+                )
+                Spacer(Modifier.height(4.dp))
                 RevibeButton("Cancel", { vm.showCreatePlaylist = false }, kind = ButtonKind.Ghost, modifier = Modifier.align(Alignment.End))
             } else {
                 RevibeTextField(name, { name = it }, placeholder = "My playlist")
@@ -378,24 +396,6 @@ private fun CreatePlaylistModal(vm: AppViewModel) {
                     RevibeButton("Create", { vm.createPlaylist(name) })
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun PlaylistChoice(title: String, subtitle: String, onClick: () -> Unit) {
-    androidx.compose.foundation.layout.Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(RevibeColors.SurfaceRaised)
-            .clickable(onClick = onClick)
-            .padding(14.dp),
-    ) {
-        Column {
-            Text(title, style = RevibeType.bodyStrong, color = RevibeColors.TextPrimary)
-            Spacer(Modifier.height(3.dp))
-            Text(subtitle, style = RevibeType.caption, color = RevibeColors.TextSecondary)
         }
     }
 }

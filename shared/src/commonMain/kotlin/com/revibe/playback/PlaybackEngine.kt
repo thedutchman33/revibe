@@ -23,6 +23,13 @@ interface PlaybackEngine {
     fun stop()
     fun release()
 
+    /**
+     * Android replaces the current source directly so ExoPlayer never leaves the
+     * READY/BUFFERING foreground window between queue rows. Desktop keeps its
+     * existing stop-before-load behavior.
+     */
+    val keepPlayingAcrossLoads: Boolean get() = false
+
     interface Listener {
         fun onReady(durationMs: Long)
         fun onProgress(positionMs: Long)

@@ -552,9 +552,11 @@ class PlayerController(
             playRecordedEntryId = null
             completedEntryId = null
             skipRecordedEntryId = null
-            // Do not let the previous row keep sounding while a cold resolve is
-            // in flight. A prefetched row reaches engine.load almost immediately.
-            engine.stop()
+            // Android keeps the previous source until the next one is handed to
+            // ExoPlayer: stopping here makes the player IDLE between every row,
+            // which demotes the MediaSession foreground service and loses the
+            // lock-screen controls. Desktop still stops as before.
+            if (!engine.keepPlayingAcrossLoads) engine.stop()
         }
         // A click supersedes any resolve that is still running for an older row.
         loadJob?.cancel()

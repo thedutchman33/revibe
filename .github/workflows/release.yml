@@ -221,6 +221,12 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Run Spotify import and sign-in tests
+        shell: pwsh
+        run: |
+          & .\gradlew.bat :shared:spotifyTest --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "Spotify import/sign-in tests failed." }
+
       - name: Run desktop tests
         shell: pwsh
         env:
@@ -244,6 +250,8 @@ jobs:
           path: |
             shared/build/reports/tests/desktopTest
             shared/build/test-results/desktopTest
+            shared/build/reports/tests/spotifyTest
+            shared/build/test-results/spotifyTest
           if-no-files-found: ignore
           retention-days: 7
 

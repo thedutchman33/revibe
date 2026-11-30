@@ -13,6 +13,10 @@ import com.revibe.model.Playlist
  * disappear from the top grid.
  */
 object PlaylistRecency {
+    /** Pinned rows move to the top while keeping the library's existing order within each group. */
+    fun pinFirst(playlists: List<Playlist>, pinnedIds: Set<String>): List<Playlist> =
+        if (pinnedIds.isEmpty()) playlists else playlists.sortedByDescending { it.id in pinnedIds }
+
     fun order(
         playlists: List<Playlist>,
         played: List<PlayedPlaylist>,

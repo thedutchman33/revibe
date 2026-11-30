@@ -44,6 +44,14 @@ data class ImportedPlaylistResult(
     val duplicatesSkipped: Int,
 )
 
+/** A catalog match saved from a previous import, keyed by the normalized source metadata. */
+data class SavedMatch(
+    val sourceKey: String,
+    val track: Track,
+    val confidence: Float,
+    val note: String = "",
+)
+
 data class HistoryImportRow(val event: SourceHistoryEvent, val track: Track)
 data class SearchImportRow(val search: SourceSearch)
 
@@ -95,6 +103,9 @@ interface ImportStore {
         importId: String,
         rows: List<SearchImportRow>,
     ): Int
+
+    suspend fun savedMatches(sourcePlatform: String, keys: List<String>): Map<String, SavedMatch>
+    suspend fun saveMatches(sourcePlatform: String, matches: List<SavedMatch>)
 
     suspend fun recordImportBatch(batch: ImportBatchRecord)
     suspend fun importHistory(limit: Int = 50): List<ImportHistoryItem>

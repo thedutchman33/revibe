@@ -8,6 +8,8 @@ import com.revibe.model.SearchKind
 import com.revibe.model.SearchPage
 import com.revibe.model.SearchResults
 import com.revibe.model.Track
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Orchestrates the active catalog sources and the artist knowledge source.
@@ -24,6 +26,7 @@ class CatalogRepository(
     private val albumCache = mutableMapOf<String, AlbumDetail>()
     private val artistCache = mutableMapOf<String, ArtistDetail>()
     private val searchCache = mutableMapOf<String, SearchResults>()
+    private val searchCacheLock = Mutex()
     private val missCache = mutableSetOf<String>()
 
     val sourceManager: MusicSourceManager get() = sources
@@ -32,10 +35,13 @@ class CatalogRepository(
         val trimmed = query.trim()
         if (trimmed.length < 2) return SearchResults(trimmed)
         val key = "$market|${trimmed.lowercase()}"
-        searchCache[key]?.let { return it }
+        val cached = searchCacheLock.withLock { searchCache[key] }
+        if (cached != null) return cached
         val results = sources.search(trimmed, market, 24)
-        if (searchCache.size > 40) searchCache.clear()
-        searchCache[key] = results
+        searchCacheLock.withLock {
+            if (searchCache.size > 40) searchCache.clear()
+            searchCache[key] = results
+        }
         return results
     }
 

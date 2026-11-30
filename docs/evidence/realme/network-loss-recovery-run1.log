@@ -1,0 +1,23 @@
+--------- beginning of main
+11-30 14:07:57.995  2911  2911 E RevibePlayback: player error ERROR_CODE_IO_NETWORK_CONNECTION_FAILED: Source error
+11-30 14:07:57.995  2911  2911 W RevibePlayback: source error ERROR_CODE_IO_NETWORK_CONNECTION_FAILED; recovery 1/20
+11-30 14:07:58.007  2911  2911 I RevibePlayback: state=IDLE pwr=true focus=true interactive=true pos=61193
+11-30 14:07:58.009  2911  2911 I RevibePlaybackService: player state=IDLE pwr=true pos=61193
+11-30 14:07:58.009  2911  2911 I RevibePlayback: isPlaying=false pwr=true focus=true focusPaused=false pos=61193
+11-30 14:07:58.013  2911  2911 I RevibePlaybackService: isPlaying=false pwr=true state=IDLE pos=61193
+11-30 14:07:58.016  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=IDLE
+11-30 14:08:11.101  2911  2911 I RevibePlayback: retrying playback after connectivity loss
+11-30 14:08:11.110  2911  2911 I RevibePlayback: state=BUFFERING pwr=true focus=true interactive=true pos=61193
+11-30 14:08:11.116  2911  2911 I RevibePlaybackService: player state=BUFFERING pwr=true pos=61193
+11-30 14:08:11.142  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=BUFFERING
+11-30 14:08:11.176  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=BUFFERING
+11-30 14:08:11.567  2911  2911 I RevibePlayback: state=READY pwr=true focus=true interactive=true pos=61194
+11-30 14:08:11.591  2911  2911 I RevibePlaybackService: player state=READY pwr=true pos=61194
+11-30 14:08:11.591  2911  2911 I RevibePlayback: isPlaying=true pwr=true focus=true focusPaused=false pos=61194
+11-30 14:08:11.707  2911  2911 I RevibePlaybackService: isPlaying=true pwr=true state=READY pos=61194
+11-30 14:08:11.731  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=READY
+11-30 14:09:13.635  2911  2911 I RevibePlayback: state=ENDED pwr=true focus=true interactive=true pos=122829
+11-30 14:09:13.642  2911  2911 I RevibePlaybackService: player state=ENDED pwr=true pos=122829
+11-30 14:09:13.642  2911  2911 I RevibePlayback: isPlaying=false pwr=true focus=true focusPaused=false pos=122829
+11-30 14:09:13.645  2911  2911 I RevibePlaybackService: isPlaying=false pwr=true state=ENDED pos=122829
+11-30 14:09:13.652  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=ENDED

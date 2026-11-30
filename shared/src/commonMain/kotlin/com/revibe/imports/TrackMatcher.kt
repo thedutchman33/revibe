@@ -2,6 +2,8 @@ package com.revibe.imports
 
 import com.revibe.catalog.CatalogRepository
 import com.revibe.model.Track
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -11,10 +13,24 @@ import kotlin.math.max
  */
 class TrackMatcher(private val catalog: CatalogRepository) {
     private val cache = mutableMapOf<String, MatchedTrack>()
+    // Import matching runs several searches in parallel; keep the cache safe
+    // without holding the lock across the network call.
+    private val cacheLock = Mutex()
 
-    suspend fun match(source: SourceTrack, market: String): MatchedTrack {
+    suspend fun match(source: SourceTrack, market: String, saved: SavedMatch? = null): MatchedTrack {
+        if (saved != null) {
+            return MatchedTrack(
+                source = source,
+                track = saved.track,
+                status = if (saved.track != null) MatchStatus.MATCHED else MatchStatus.UNMATCHED,
+                confidence = saved.confidence,
+                note = appendNote(saved.note, source),
+                selected = saved.track != null,
+            )
+        }
         val key = cacheKey(source)
-        cache[key]?.let { cached ->
+        val cached = cacheLock.withLock { cache[key] }
+        if (cached != null) {
             return cached.copy(source = source, note = appendNote(cached.note, source))
         }
         val query = listOf(source.title, source.artist)
@@ -47,9 +63,12 @@ class TrackMatcher(private val catalog: CatalogRepository) {
             note = note,
             selected = status == MatchStatus.MATCHED,
         )
-        cache[key] = matched
+        cacheLock.withLock { cache[key] = matched }
         return matched
     }
+
+    /** Stable key used by both the in-memory cache and the persisted match cache. */
+    fun sourceKey(source: SourceTrack): String = cacheKey(source)
 
     fun matchAll(
         source: SourceTrack,
@@ -85,7 +104,9 @@ class TrackMatcher(private val catalog: CatalogRepository) {
         val sourceTitle = normalize(source.title)
         val candidateTitle = normalize(candidate.title)
         val title = titleSimilarity(sourceTitle, candidateTitle)
-        val artist = artistSimilarity(source.artist, candidate.artist)
+        // YouTube catalog rows often put the singer in the video title and a label or
+        // film name in the artist field, so treat an artist name in the title as evidence.
+        val artist = max(artistSimilarity(source.artist, candidate.artist), artistInTitle(source.artist, candidate.title))
         val album = if (source.album.isBlank() || candidate.album.isBlank()) {
             0.5f
         } else {
@@ -132,8 +153,13 @@ class TrackMatcher(private val catalog: CatalogRepository) {
         val sourceWords = meaningfulWords(source)
         val candidateWords = meaningfulWords(candidate)
         if (sourceWords.isEmpty() || candidateWords.isEmpty()) return 0f
-        if (candidateWords.joinToString(" ").contains(sourceWords.joinToString(" "))) {
-            val ratio = sourceWords.size.toFloat() / candidateWords.size
+        // Either title can carry the extra soundtrack/version wording; the shorter
+        // title being contained in the longer one is a strong signal in both directions.
+        val sourceJoined = sourceWords.joinToString(" ")
+        val candidateJoined = candidateWords.joinToString(" ")
+        if (candidateJoined.contains(sourceJoined) || sourceJoined.contains(candidateJoined)) {
+            val ratio = minOf(sourceWords.size, candidateWords.size).toFloat() /
+                maxOf(sourceWords.size, candidateWords.size).toFloat()
             return (0.82f + 0.18f * ratio).coerceAtMost(0.98f)
         }
         val intersection = sourceWords.intersect(candidateWords).size.toFloat()
@@ -155,6 +181,18 @@ class TrackMatcher(private val catalog: CatalogRepository) {
         return best
     }
 
+    private fun artistInTitle(artist: String, candidateTitle: String): Float {
+        if (artist.isBlank()) return 0f
+        val normalizedArtist = normalize(artist)
+        val normalizedTitle = normalize(candidateTitle)
+        if (normalizedArtist.isBlank() || normalizedTitle.isBlank()) return 0f
+        if (normalizedTitle.contains(normalizedArtist)) return 0.92f
+        val artistWords = meaningfulWords(normalizedArtist)
+        val titleWords = meaningfulWords(normalizedTitle)
+        if (artistWords.size >= 2 && titleWords.containsAll(artistWords)) return 0.88f
+        return 0f
+    }
+
     private fun splitArtists(value: String): List<String> = normalize(value)
         .split(Regex("\\s*(?:,|&|feat\\.?|ft\\.?|with|x)\\s*"))
         .map { it.trim() }
@@ -169,7 +207,38 @@ class TrackMatcher(private val catalog: CatalogRepository) {
         if (leftWords.isEmpty() || rightWords.isEmpty()) return 0f
         val intersection = leftWords.intersect(rightWords).size.toFloat()
         val union = leftWords.union(rightWords).size.toFloat()
-        return intersection / max(union, 1f)
+        val wordScore = intersection / max(union, 1f)
+        // Catalog names often misspell an artist by a letter ("Ghosal" vs "Ghoshal").
+        // Fall back to an edit-distance ratio so one typo does not erase the artist match.
+        val fuzzy = fuzzySimilarity(left, right)
+        return max(wordScore, if (fuzzy >= 0.82f) fuzzy else 0f)
+    }
+
+    private fun fuzzySimilarity(left: String, right: String): Float {
+        val a = left.replace(" ", "")
+        val b = right.replace(" ", "")
+        if (a.isEmpty() || b.isEmpty()) return 0f
+        return 1f - editDistance(a, b).toFloat() / maxOf(a.length, b.length)
+    }
+
+    private fun editDistance(left: String, right: String): Int {
+        var previous = IntArray(right.length + 1) { it }
+        var current = IntArray(right.length + 1)
+        for (i in 1..left.length) {
+            current[0] = i
+            for (j in 1..right.length) {
+                val substitution = if (left[i - 1] == right[j - 1]) 0 else 1
+                current[j] = minOf(
+                    current[j - 1] + 1,
+                    previous[j] + 1,
+                    previous[j - 1] + substitution,
+                )
+            }
+            val swap = previous
+            previous = current
+            current = swap
+        }
+        return previous[right.length]
     }
 
     private fun meaningfulWords(value: String): Set<String> =
@@ -180,6 +249,9 @@ class TrackMatcher(private val catalog: CatalogRepository) {
 
     private fun normalize(value: String): String = value
         .lowercase()
+        // Spotify soundtrack rows append a quoted film name: Song - From "Devdas".
+        .replace(Regex("\\s+-\\s+from\\s+.*$"), " ")
+        .replace(Regex("\"[^\"]*\"|“[^”]*”"), " ")
         .replace(Regex("\\([^)]*\\)|\\[[^]]*]"), " ")
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
         .replace(Regex("\\s+"), " ")

@@ -6,6 +6,7 @@ import com.revibe.imports.ImportHistoryItem
 import com.revibe.imports.ImportStore
 import com.revibe.imports.UndoImportResult
 import com.revibe.imports.ImportedPlaylistResult
+import com.revibe.imports.SavedMatch
 import com.revibe.imports.SearchImportRow
 import com.revibe.library.LibraryStore
 import com.revibe.library.RecommendationCacheRow
@@ -557,6 +558,24 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
                 }
                 if (column !in columns) statement.execute("ALTER TABLE $table ADD COLUMN $column TEXT")
             }
+            statement.execute(
+                """
+                CREATE TABLE IF NOT EXISTS spotify_matches (
+                    source_platform TEXT NOT NULL,
+                    source_key TEXT NOT NULL,
+                    video_id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    artist TEXT NOT NULL,
+                    album TEXT NOT NULL,
+                    duration_ms INTEGER NOT NULL DEFAULT 0,
+                    artwork_url TEXT,
+                    confidence REAL NOT NULL DEFAULT 0,
+                    note TEXT NOT NULL DEFAULT '',
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY(source_platform, source_key)
+                )
+                """.trimIndent(),
+            )
             statement.execute("CREATE INDEX IF NOT EXISTS import_records_local ON import_records(entity_type, local_id)")
             statement.execute("CREATE INDEX IF NOT EXISTS import_batches_fingerprint ON import_batches(source_platform, fingerprint)")
             statement.execute("PRAGMA user_version = 4")
@@ -733,7 +752,10 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
                         FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
                         WHERE pt.playlist_id = p.id
                           AND COALESCE(NULLIF(t.artwork_url, ''), NULLIF(t.local_path, '')) IS NOT NULL
-                        ORDER BY pt.position ASC, pt.entry_id ASC LIMIT 1)) AS artwork_url
+                        ORDER BY pt.position ASC, pt.entry_id ASC LIMIT 1)) AS artwork_url,
+                (SELECT ir.source_platform FROM import_records ir
+                    WHERE ir.entity_type = 'playlist' AND ir.local_id = p.id
+                    ORDER BY ir.imported_at DESC LIMIT 1) AS source_platform
             FROM playlists p ORDER BY p.updated_at DESC
             """.trimIndent(),
         ).use { statement ->
@@ -754,7 +776,10 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
                         FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
                         WHERE pt.playlist_id = p.id
                           AND COALESCE(NULLIF(t.artwork_url, ''), NULLIF(t.local_path, '')) IS NOT NULL
-                        ORDER BY pt.position ASC, pt.entry_id ASC LIMIT 1)) AS artwork_url
+                        ORDER BY pt.position ASC, pt.entry_id ASC LIMIT 1)) AS artwork_url,
+                (SELECT ir.source_platform FROM import_records ir
+                    WHERE ir.entity_type = 'playlist' AND ir.local_id = p.id
+                    ORDER BY ir.imported_at DESC LIMIT 1) AS source_platform
             FROM playlists p WHERE p.id = ?
             """.trimIndent(),
         ).use { statement ->
@@ -1641,6 +1666,85 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
         Unit
     }
 
+    override suspend fun savedMatches(sourcePlatform: String, keys: List<String>): Map<String, SavedMatch> =
+        withDb { connection ->
+            val result = mutableMapOf<String, SavedMatch>()
+            keys.distinct().chunked(400).forEach { chunk ->
+                val placeholders = chunk.joinToString(",") { "?" }
+                connection.prepareStatement(
+                    "SELECT * FROM spotify_matches WHERE source_platform = ? AND source_key IN ($placeholders)",
+                ).use { statement ->
+                    statement.setString(1, sourcePlatform)
+                    chunk.forEachIndexed { index, key -> statement.setString(index + 2, key) }
+                    statement.executeQuery().use { rows ->
+                        while (rows.next()) {
+                            val saved =
+                                SavedMatch(
+                                    sourceKey = rows.getString("source_key"),
+                                    track =
+                                        Track(
+                                            id = rows.getString("video_id"),
+                                            title = rows.getString("title"),
+                                            artist = rows.getString("artist"),
+                                            album = rows.getString("album"),
+                                            durationMs = rows.getLong("duration_ms"),
+                                            artworkUrl = rows.getString("artwork_url"),
+                                            source = MusicSourceId.YOUTUBE_MUSIC,
+                                        ),
+                                    confidence = rows.getFloat("confidence"),
+                                    note = rows.getString("note") ?: "",
+                                )
+                            result[saved.sourceKey] = saved
+                        }
+                    }
+                }
+            }
+            result
+        }
+
+    override suspend fun saveMatches(sourcePlatform: String, matches: List<SavedMatch>) = withDb { connection ->
+        if (matches.isNotEmpty()) {
+            connection.transaction {
+                connection.prepareStatement(
+                    """
+                    INSERT INTO spotify_matches(
+                        source_platform, source_key, video_id, title, artist, album,
+                        duration_ms, artwork_url, confidence, note, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(source_platform, source_key) DO UPDATE SET
+                        video_id = excluded.video_id,
+                        title = excluded.title,
+                        artist = excluded.artist,
+                        album = excluded.album,
+                        duration_ms = excluded.duration_ms,
+                        artwork_url = excluded.artwork_url,
+                        confidence = excluded.confidence,
+                        note = excluded.note,
+                        updated_at = excluded.updated_at
+                    """.trimIndent(),
+                ).use { statement ->
+                    val now = System.currentTimeMillis()
+                    matches.forEach { match ->
+                        statement.setString(1, sourcePlatform)
+                        statement.setString(2, match.sourceKey)
+                        statement.setString(3, match.track.id)
+                        statement.setString(4, match.track.title)
+                        statement.setString(5, match.track.artist)
+                        statement.setString(6, match.track.album)
+                        statement.setLong(7, match.track.durationMs)
+                        statement.setString(8, match.track.artworkUrl)
+                        statement.setFloat(9, match.confidence)
+                        statement.setString(10, match.note)
+                        statement.setLong(11, now)
+                        statement.addBatch()
+                    }
+                    statement.executeBatch()
+                }
+            }
+        }
+        Unit
+    }
+
     override suspend fun importHistory(limit: Int): List<ImportHistoryItem> = withDb { connection ->
         connection.prepareStatement(
             """
@@ -1701,9 +1805,27 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
     ): ImportedPlaylistResult = withDb { connection ->
         connection.transaction {
             val existing = importRecord(connection, sourcePlatform, sourceId, "playlist")
-            if (existing != null) {
+            // The old import record can outlive its playlist if the playlist was
+            // deleted. Treat that as a fresh import instead of pointing the
+            // summary at a playlist that no longer exists.
+            val existingStillExists = existing != null &&
+                connection.prepareStatement("SELECT 1 FROM playlists WHERE id = ?").use { statement ->
+                    statement.setString(1, existing)
+                    statement.executeQuery().use { it.next() }
+                }
+            if (existing != null && existingStillExists) {
                 ImportedPlaylistResult(existing, alreadyImported = true, tracksAdded = 0, duplicatesSkipped = 0)
             } else {
+                if (existing != null) {
+                    connection.prepareStatement(
+                        "DELETE FROM import_records WHERE source_platform = ? AND (source_id = ? OR source_id LIKE ?)",
+                    ).use { statement ->
+                        statement.setString(1, sourcePlatform)
+                        statement.setString(2, sourceId)
+                        statement.setString(3, "$sourceId#%")
+                        statement.executeUpdate()
+                    }
+                }
                 val playlistId = UUID.randomUUID().toString()
                 val now = System.currentTimeMillis()
                 connection.prepareStatement(
@@ -2568,6 +2690,11 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
             market = settingValue(connection, "market") ?: "IN",
             autoplayEnabled = settingValue(connection, "autoplayEnabled")?.toBooleanStrictOrNull() ?: true,
             syncSearchHistory = settingValue(connection, "syncSearchHistory")?.toBooleanStrictOrNull() ?: false,
+            pinnedPlaylistIds = settingValue(connection, "pinnedPlaylistIds")
+                ?.split('\n')
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                .orEmpty(),
             updatedAt = System.currentTimeMillis(),
         )
     }
@@ -2926,6 +3053,14 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
         Unit
     }
 
+    override suspend fun clearSyncQueue() = withDb { connection ->
+        connection.transaction {
+            connection.createStatement().use { it.executeUpdate("DELETE FROM sync_outbox") }
+            connection.createStatement().use { it.executeUpdate("DELETE FROM sync_tombstones") }
+        }
+        Unit
+    }
+
     override suspend fun applyRemotePreferences(preferences: SyncedPreferences) = withDb { connection ->
         connection.transaction {
             fun put(key: String, value: String) {
@@ -2940,6 +3075,7 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
             put("market", preferences.market)
             put("autoplayEnabled", preferences.autoplayEnabled.toString())
             put("syncSearchHistory", preferences.syncSearchHistory.toString())
+            put("pinnedPlaylistIds", preferences.pinnedPlaylistIds.joinToString("\n"))
         }
         Unit
     }
@@ -3078,7 +3214,7 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
 
     private companion object {
         const val PREFERENCES_ID = "preferences"
-        val SYNCED_SETTINGS = setOf("market", "autoplayEnabled", "syncSearchHistory")
+        val SYNCED_SETTINGS = setOf("market", "autoplayEnabled", "syncSearchHistory", "pinnedPlaylistIds")
     }
 
     // ------------------------------------------------------------------ helpers
@@ -3183,6 +3319,7 @@ class JdbcLibraryStore(dbFile: File, private val io: CoroutineDispatcher) : Libr
         createdAt = getLong("created_at"),
         artworkUrl = runCatching { getString("artwork_url") }.getOrNull(),
         coverUrl = runCatching { getString("cover_url") }.getOrNull(),
+        sourcePlatform = runCatching { getString("source_platform") }.getOrNull(),
     )
 
     private fun <T> Connection.transaction(block: () -> T): T {

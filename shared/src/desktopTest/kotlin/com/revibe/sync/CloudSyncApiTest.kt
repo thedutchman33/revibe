@@ -22,6 +22,9 @@ import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -103,6 +106,58 @@ class CloudSyncApiTest {
 
         assertTrue(body.contains("\"query_key\":\"arijit singh\""))
         assertFalse(body.contains("\"id\""))
+    }
+
+    @Test
+    fun `preference push sends an explicit empty pin array so the last unpin clears the cloud`() = runBlocking {
+        var body = ""
+        val api = api { request ->
+            body = request.body.toByteArray().decodeToString()
+            respond("{}", HttpStatusCode.Created, headersOf(HttpHeaders.ContentType, "application/json"))
+        }
+
+        api.pushPreferences(
+            session,
+            SyncedPreferences(
+                market = "IN",
+                autoplayEnabled = true,
+                syncSearchHistory = false,
+                pinnedPlaylistIds = emptySet(),
+                updatedAt = 1,
+            ),
+        )
+
+        val payload = Json.parseToJsonElement(body).jsonObject
+        assertEquals("user-1", payload["user_id"]?.jsonPrimitive?.content)
+        assertEquals(0, payload["pinned_playlist_ids"]?.jsonArray?.size)
+    }
+
+    @Test
+    fun `cloud reset deletes every synced table for the signed-in user`() = runBlocking {
+        val requests = mutableListOf<Pair<String, String>>()
+        val api = api { request ->
+            requests += request.method.value to (request.url.encodedPath + "?" + request.url.encodedQuery)
+            respond("", HttpStatusCode.NoContent, headersOf(HttpHeaders.ContentType, "application/json"))
+        }
+
+        api.deleteCloudData(session)
+
+        val expected = listOf(
+            "playlist_tracks",
+            "playlists",
+            "liked_songs",
+            "saved_albums",
+            "followed_artists",
+            "listening_history",
+            "search_history",
+            "import_batches",
+            "user_preferences",
+        )
+        assertEquals(expected, requests.map { it.second.substringAfterLast('/').substringBefore('?') })
+        requests.forEach { (method, url) ->
+            assertEquals("DELETE", method)
+            assertTrue(url.contains("user_id=eq.user-1"), url)
+        }
     }
 
     @Test

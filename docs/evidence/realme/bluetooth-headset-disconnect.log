@@ -1,0 +1,62 @@
+11-30 13:53:57.534  2911  2911 I RevibePlaybackService: notification update required=false keep=false pwr=false state=READY
+11-30 13:53:57.677  2911  2911 I RevibePlayback: state=IDLE pwr=false focus=false interactive=true pos=130534
+11-30 13:53:57.684  2911  2911 I RevibePlaybackService: player state=IDLE pwr=false pos=130534
+11-30 13:53:57.702  2911  2911 I RevibePlaybackService: notification update required=false keep=false pwr=false state=IDLE
+11-30 13:53:57.783  2911  2911 I RevibePlaybackService: notification update required=false keep=false pwr=false state=IDLE
+11-30 13:53:58.290  2911  2911 I RevibePlayback: state=BUFFERING pwr=false focus=false interactive=true pos=130534
+11-30 13:53:58.297  2911  2911 I RevibePlaybackService: player state=BUFFERING pwr=false pos=130534
+11-30 13:53:58.306  2911  2911 I RevibePlayback: focus request (play)=GRANTED mode=NORMAL interactive=true pwr=false
+11-30 13:53:58.340  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=BUFFERING
+11-30 13:53:58.364  2049  5946 I ActivityManager: Background started FGS: Allowed [callingPackage: com.revibe.android.debug; callingUid: 10331; uidState: SVC ; uidBFSL: n/a; intent: Intent { cmp=com.revibe.android.debug/com.revibe.android.playback.RevibePlaybackService (has extras) mCallingUid=10331 }; code:TEMP_ALLOWED_WHILE_IN_USE; tempAllowListReason:<action=ACTION_UP;code=KEYCODE_MEDIA_PLAY,reasonCode:MEDIA_SESSION_CALLBACK,duration:10000,callingUid:1000>; targetSdkVersion:37; callerTargetSdkVersion:37; startForegroundCount:1; bindFromPackage:null: isBindService:false]
+11-30 13:53:58.415  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=BUFFERING
+11-30 13:53:58.710  2911  2911 I RevibePlayback: state=READY pwr=true focus=true interactive=true pos=130554
+11-30 13:53:58.718  2911  2911 I RevibePlaybackService: player state=READY pwr=true pos=130554
+11-30 13:53:58.718  2911  2911 I RevibePlayback: isPlaying=true pwr=true focus=true focusPaused=false pos=130554
+11-30 13:53:58.726  2911  2911 I RevibePlaybackService: isPlaying=true pwr=true state=READY pos=130554
+11-30 13:53:58.732  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=READY
+11-30 13:54:13.147  2911  2911 I RevibePlayback: screen=android.intent.action.SCREEN_OFF interactive=false focus=true pwr=true focusPaused=false mode=NORMAL
+11-30 13:54:17.228  2911  2911 I RevibePlayback: isPlaying=false pwr=false focus=true focusPaused=false pos=148022
+11-30 13:54:17.237  2911  2911 I RevibePlayback: focus abandon (player paused)=GRANTED mode=NORMAL
+11-30 13:54:17.248  2911  2911 I RevibePlaybackService: isPlaying=false pwr=false state=READY pos=148022
+11-30 13:54:17.266  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=false state=READY
+11-30 13:54:41.461  2911  2911 I RevibePlayback: screen=android.intent.action.SCREEN_ON interactive=true focus=false pwr=false focusPaused=false mode=NORMAL
+11-30 13:56:04.673  2911  2911 I RevibePlayback: focus request (play)=GRANTED mode=NORMAL interactive=true pwr=false
+11-30 13:56:04.677  2911  2911 I RevibePlayback: isPlaying=true pwr=true focus=true focusPaused=false pos=148145
+11-30 13:56:04.679  2911  2911 I RevibePlaybackService: isPlaying=true pwr=true state=READY pos=148145
+11-30 13:56:04.685  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=READY
+11-30 13:56:57.209  2911  2911 I RevibePlayback: state=ENDED pwr=true focus=true interactive=true pos=200148
+11-30 13:56:57.219  2911  2911 I RevibePlaybackService: player state=ENDED pwr=true pos=200148
+11-30 13:56:57.220  2911  2911 I RevibePlayback: isPlaying=false pwr=true focus=true focusPaused=false pos=200148
+11-30 13:56:57.223  2911  2911 I RevibePlaybackService: isPlaying=false pwr=true state=ENDED pos=200148
+11-30 13:56:57.232  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=ENDED
+11-30 13:56:57.248  2911  2911 I RevibePlayback: focus request (load autoplay)=GRANTED mode=NORMAL interactive=true pwr=true
+11-30 13:56:57.248  2911  2911 I RevibePlayback: load id=ytm:track:UiUHa1tfAmE itag=251 cacheKey=ytm:track:UiUHa1tfAmE|251
+11-30 13:56:57.260  2911  2911 I RevibePlayback: state=BUFFERING pwr=true focus=true interactive=true pos=0
+11-30 13:56:57.264  2911  2911 I RevibePlaybackService: player state=BUFFERING pwr=true pos=0
+11-30 13:56:57.266  2911  2911 I RevibePlayback: load autoPlay=true focus=true state=BUFFERING pwr=true pos=0
+11-30 13:56:57.295  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=BUFFERING
+11-30 13:56:57.316  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=BUFFERING
+11-30 13:56:57.557  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=BUFFERING
+11-30 13:56:57.903  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=BUFFERING
+11-30 13:56:58.677  2911  2911 I RevibePlayback: state=READY pwr=true focus=true interactive=true pos=0
+11-30 13:56:58.680  2911  2911 I RevibePlaybackService: player state=READY pwr=true pos=0
+11-30 13:56:58.680  2911  2911 I RevibePlayback: isPlaying=true pwr=true focus=true focusPaused=false pos=0
+11-30 13:56:58.683  2911  2911 I RevibePlaybackService: isPlaying=true pwr=true state=READY pos=0
+11-30 13:56:58.690  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=READY
+11-30 13:57:09.142  2911  2911 I RevibePlayback: screen=android.intent.action.SCREEN_OFF interactive=false focus=true pwr=true focusPaused=false mode=NORMAL
+11-30 13:57:11.690  2911  2911 I RevibePlayback: focus request (load autoplay)=GRANTED mode=NORMAL interactive=false pwr=true
+11-30 13:57:11.690  2911  2911 I RevibePlayback: load id=ytm:track:OtR5WTTyRjI itag=251 cacheKey=ytm:track:OtR5WTTyRjI|251
+11-30 13:57:11.705  2911  2911 I RevibePlayback: state=BUFFERING pwr=true focus=true interactive=false pos=0
+11-30 13:57:11.707  2911  2911 I RevibePlaybackService: player state=BUFFERING pwr=true pos=0
+11-30 13:57:11.707  2911  2911 I RevibePlayback: isPlaying=false pwr=true focus=true focusPaused=false pos=0
+11-30 13:57:11.710  2911  2911 I RevibePlaybackService: isPlaying=false pwr=true state=BUFFERING pos=0
+11-30 13:57:11.713  2911  2911 I RevibePlayback: load autoPlay=true focus=true state=BUFFERING pwr=true pos=0
+11-30 13:57:11.717  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=BUFFERING
+11-30 13:57:11.757  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=BUFFERING
+11-30 13:57:11.985  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=BUFFERING
+11-30 13:57:13.070  2911  2911 I RevibePlayback: state=READY pwr=true focus=true interactive=false pos=0
+11-30 13:57:13.078  2911  2911 I RevibePlaybackService: player state=READY pwr=true pos=0
+11-30 13:57:13.079  2911  2911 I RevibePlayback: isPlaying=true pwr=true focus=true focusPaused=false pos=0
+11-30 13:57:13.086  2911  2911 I RevibePlaybackService: isPlaying=true pwr=true state=READY pos=0
+11-30 13:57:13.090  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=READY
+11-30 13:57:13.610  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=READY

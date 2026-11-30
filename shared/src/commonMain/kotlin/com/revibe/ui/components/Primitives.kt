@@ -2,6 +2,7 @@ package com.revibe.ui.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -42,6 +43,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -137,6 +140,8 @@ fun RevibeButton(
     modifier: Modifier = Modifier,
     kind: ButtonKind = ButtonKind.Accent,
     icon: ImageVector? = null,
+    /** Custom leading graphic, for brand marks that must keep their own colours. */
+    leading: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
     /** Centres the label, for full-width calls to action. */
     centered: Boolean = false,
@@ -159,17 +164,29 @@ fun RevibeButton(
             .clip(CircleShape)
             .background(background)
             .then(
-                if (kind == ButtonKind.Outline) Modifier.background(Color.Transparent) else Modifier,
+                if (kind == ButtonKind.Outline) {
+                    Modifier.border(1.dp, RevibeColors.Outline, CircleShape)
+                } else {
+                    Modifier
+                },
             )
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = if (centered) Arrangement.Center else Arrangement.spacedBy(8.dp),
+        horizontalArrangement = if (centered) {
+            Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+        } else {
+            Arrangement.spacedBy(8.dp)
+        },
     ) {
-        icon?.let {
-            Icon(it, contentDescription = null, tint = textColor, modifier = Modifier.size(18.dp))
+        if (leading != null) {
+            leading()
+        } else {
+            icon?.let {
+                Icon(it, contentDescription = null, tint = textColor, modifier = Modifier.size(18.dp))
+            }
         }
         Text(
             text = text,
@@ -504,6 +521,7 @@ fun RevibeTextField(
     modifier: Modifier = Modifier,
     isPassword: Boolean = false,
     enabled: Boolean = true,
+    focusRequester: FocusRequester? = null,
 ) {
     Box(
         modifier
@@ -522,7 +540,9 @@ fun RevibeTextField(
             textStyle = RevibeType.body.copy(color = RevibeColors.TextPrimary),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(RevibeColors.Accent),
             visualTransformation = if (isPassword) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
             decorationBox = { inner ->
                 Box {
                     if (value.isEmpty()) {

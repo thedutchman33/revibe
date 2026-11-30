@@ -2,6 +2,7 @@ package com.revibe.data
 
 import com.revibe.imports.HistoryImportRow
 import com.revibe.imports.ImportBatchRecord
+import com.revibe.imports.SavedMatch
 import com.revibe.imports.SearchImportRow
 import com.revibe.imports.SourceHistoryEvent
 import com.revibe.imports.SourceSearch
@@ -133,6 +134,23 @@ class ImportStoreTest {
         assertEquals("id", repeated.batch.importId)
         assertEquals(10, repeated.batch.tracks)
         assertEquals(5, repeated.batch.history)
+    }
+
+    @Test
+    fun `saved matches round-trip and survive reopening`() = runBlocking {
+        val dir = Files.createTempDirectory("revibe-import-matches").toFile()
+        val db = File(dir, "library.db")
+        val store = JdbcLibraryStore(db, Dispatchers.IO)
+        val saved = SavedMatch("kesariya|arijit singh|brahmastra|268", track("saved"), 0.93f, "Saved earlier.")
+
+        assertTrue(store.savedMatches("spotify", listOf(saved.sourceKey)).isEmpty())
+        store.saveMatches("spotify", listOf(saved))
+        assertEquals(saved, store.savedMatches("spotify", listOf(saved.sourceKey))[saved.sourceKey])
+
+        val reopened = JdbcLibraryStore(db, Dispatchers.IO)
+        val loaded = reopened.savedMatches("spotify", listOf(saved.sourceKey, "missing"))[saved.sourceKey]
+        assertEquals(saved, loaded)
+        assertTrue(reopened.savedMatches("other", listOf(saved.sourceKey)).isEmpty())
     }
 
     @Test

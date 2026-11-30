@@ -45,7 +45,7 @@ source offer. No VLC runtime is bundled or required.
 
 | Project | Licence | Use |
 | --- | --- | --- |
-| Metrolist | GPL-3.0 | Architecture and integration reference only; no code copied |
+| Metrolist | GPL-3.0 | Spotify web-player import client and flow ported from commit `647341a` into `com.revibe.spotify`; compatible with Revibe's GPL-3.0 distribution |
 | InnerTubeX | GPL-3.0 | **Actual dependency** |
 | QuackJS | GPL-3.0 | **Transitive dependency** |
 | BitChord | GPL-3.0 | UX/architecture study only |
@@ -53,10 +53,13 @@ source offer. No VLC runtime is bundled or required.
 | metroserver / VIVI-SERVER | GPL-3.0 (as published) | Not used |
 | VideoLAN VLC / libVLC | GPL-2.0+ / LGPL-2.1+ | Not used after the FFmpeg migration |
 
-Architectural patterns and public API usage are not copyrightable expression. No Metrolist source was
-copied into Revibe; the Android player implementation was studied, then the Windows path was designed
-around a native engine boundary, with signed streams opened directly by FFmpeg using the
-resolver's request headers.
+Architectural patterns and public API usage are not copyrightable expression. The direct Spotify
+import client in `shared/src/commonMain/kotlin/com/revibe/spotify` and the Windows WebView2 sign-in
+helper in `desktopApp/wv2-helper` are ports of Metrolist's `meow.nyx.spotlib`, `spotifyimport` and
+`metro-wv2-helper` code at commit `647341a` (GPL-3.0), which is compatible with Revibe's GPL-3.0
+distribution and is credited here. The Android player implementation was studied,
+then the Windows path was designed around a native engine boundary, with signed streams opened
+directly by FFmpeg using the resolver's request headers.
 
 ## Spotify visual reference
 
@@ -112,10 +115,24 @@ preserve attribution and share-alike for the text.
 
 ### Spotify
 
-**Not implemented.** The official Web API provides metadata and playlist access through OAuth, not
-audio streaming. Spotify audio cannot be played through a third-party app without an agreement. No
-Spotify binary was decompiled, disassembled, extracted or modified. The supplied `.exe` and `.apk`
-were treated as visual reference only.
+**Playlist import implemented; playback is not.** Revibe reads playlist metadata and tracklists from
+Spotify's web-player Pathfinder GraphQL endpoint. A public playlist or album link needs no account:
+the public embed page supplies the first 100 tracks and an anonymous token pages the rest. The account
+path requires the user to sign in to Spotify's own login page; on Windows that page is hosted by a
+bundled WebView2 helper (ported from Metrolist) in a private, temporary Edge profile, and the helper
+is removed from the installer when the app is uninstalled. Android uses the same login page in an
+in-app WebView and the same token harvest. Revibe captures the resulting `sp_dc`
+session cookie, the `sp_t` device cookie and the short-lived access token that Spotify's own web player
+mints, stores them in the local settings database, and sends them only to Spotify's token and
+Pathfinder endpoints. No Spotify password, OAuth client secret, developer app or third-party import
+service is used, and Spotify audio is never requested or played. The implementation is ported from
+Metrolist (GPL-3.0) at commit `647341a`; the web-player token harvest is adapted from BitChord v1.9.2
+(GPL-3.0).
+
+This path depends on Spotify's private web-player interface, not the official Web API. It is therefore
+subject to Spotify's Terms of Service and can stop working without notice. Review those terms before
+distributing a build with this feature; the user can remove the stored session at any time by signing
+out in Settings.
 
 ### JioSaavn, Musixmatch, Genius, KuGou
 
@@ -132,11 +149,16 @@ They are named in the roadmap, not silently scraped.
 - Library data, history and playlists stay in local SQLite.
 - Media keys are captured globally only while Revibe is running.
 - No service-role keys or private credentials exist in the client; there is no backend yet.
+- Spotify `sp_dc`/`sp_t` cookies and the short-lived web-player access token are stored locally only
+  after an explicit user sign-in, are never uploaded to the sync backend, and are removed on sign-out.
+  Spotify track metadata is requested from Spotify for matching; no Spotify audio is fetched.
 
 ## Prohibited behaviours (enforced by the design)
 
 - No DRM or paid-access circumvention.
-- No credential, cookie or key extraction from proprietary clients.
+- No credential or cookie extraction for YouTube or any other service. Spotify is the sole documented
+  exception: the user's own web-player session is read for playlist metadata only, never for audio,
+  and only after the user signs in on Spotify's page.
 - No copying of proprietary artwork or Spotify assets.
 - No fabricated metadata, lyrics or “synthetic” playback state.
 - No silent claim that a stream format is playable when the engine cannot decode it.

@@ -30,11 +30,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Sync
@@ -85,6 +86,7 @@ import com.revibe.ui.components.ButtonKind
 import com.revibe.ui.components.HDivider
 import com.revibe.ui.components.Modal
 import com.revibe.ui.components.RevibeButton
+import com.revibe.ui.components.SpotifyLogo
 import com.revibe.ui.components.RevibeTextField
 import com.revibe.ui.components.ToggleRow
 import com.revibe.ui.theme.RevibeColors
@@ -284,10 +286,25 @@ private fun ImportSection(vm: AppViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         AccountCard {
             Text("Import your music", style = RevibeType.heading.copy(fontSize = 20.sp), color = RevibeColors.TextPrimary)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Sign in to bring over your Spotify playlists, or import one public playlist link.",
+                style = RevibeType.caption,
+                color = RevibeColors.TextSecondary,
+            )
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                RevibeButton("Import from Spotify", vm::beginSpotifyImport, icon = Icons.Rounded.FileDownload)
-                RevibeButton("Import a playlist file", vm::beginPlaylistImport, kind = ButtonKind.Outline)
+                RevibeButton(
+                    "Sign in with Spotify",
+                    { vm.beginSpotifyAccountImport() },
+                    leading = { SpotifyLogo(size = 18.dp) },
+                )
+                RevibeButton(
+                    "Import playlist",
+                    { vm.beginSpotifyAccountImport(focusLink = true) },
+                    kind = ButtonKind.Outline,
+                    icon = Icons.Rounded.Link,
+                )
             }
         }
         ImportHistoryCard(vm)

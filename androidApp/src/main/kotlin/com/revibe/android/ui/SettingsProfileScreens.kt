@@ -99,6 +99,7 @@ import com.revibe.sync.SyncPhase
 import com.revibe.sync.SyncStatus
 import com.revibe.ui.AppViewModel
 import com.revibe.ui.components.RevibeLogo
+import com.revibe.ui.components.SpotifyLogo
 import com.revibe.ui.theme.RevibeColors
 import com.revibe.ui.theme.RevibeType
 import com.revibe.update.UpdatePhase
@@ -120,6 +121,7 @@ fun SettingsScreen(vm: AppViewModel) {
     val sync by vm.syncStatus.collectAsStateSafe()
     val update by vm.updateState.collectAsStateSafe()
     var confirmReset by remember { mutableStateOf(false) }
+    var confirmCloudReset by remember { mutableStateOf(false) }
 
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
@@ -161,9 +163,10 @@ fun SettingsScreen(vm: AppViewModel) {
         item { SettingsSectionLabel("Library") }
         item {
             SettingsRow(
-                title = "Import music",
-                subtitle = "Bring playlists, likes and history from Spotify",
-                onClick = { vm.beginSpotifyImport() },
+                title = "Sign in with Spotify",
+                subtitle = "Open the Spotify page to sign in or paste a playlist link",
+                onClick = { vm.beginSpotifyAccountImport() },
+                leading = { SpotifyLogo(size = 22.dp) },
             )
             SettingsDivider()
             SettingsRow(
@@ -174,7 +177,7 @@ fun SettingsScreen(vm: AppViewModel) {
             SettingsDivider()
             SettingsRow(
                 title = "Create playlist",
-                subtitle = "Start a new playlist or import one from TuneMyMusic",
+                subtitle = "Start a new playlist or import one from Spotify",
                 onClick = { vm.showCreatePlaylist = true },
             )
         }
@@ -224,6 +227,19 @@ fun SettingsScreen(vm: AppViewModel) {
                 subtitle = "Delete this phone's library, history, caches and sign-in",
                 titleColor = RevibeColors.Danger,
                 onClick = { confirmReset = true },
+            )
+            SettingsDivider()
+            SettingsRow(
+                title = "Reset cloud data",
+                subtitle = if (account is AccountState.SignedIn) {
+                    "Delete synced playlists, likes and history from this account"
+                } else {
+                    "Sign in to delete your synced cloud data"
+                },
+                titleColor = RevibeColors.Danger,
+                onClick = {
+                    if (account is AccountState.SignedIn) confirmCloudReset = true else vm.openAuthModal()
+                },
             )
         }
 
@@ -340,6 +356,81 @@ fun SettingsScreen(vm: AppViewModel) {
                     enabled = !vm.resettingAppData,
                 ) {
                     Text("Cancel", color = RevibeColors.TextSecondary)
+                }
+            },
+        )
+    }
+
+    if (confirmCloudReset) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!vm.cloudResetBusy) {
+                    confirmCloudReset = false
+                    vm.dismissCloudResetMessages()
+                }
+            },
+            containerColor = RevibeColors.SurfaceRaised,
+            titleContentColor = RevibeColors.TextPrimary,
+            textContentColor = RevibeColors.TextSecondary,
+            title = { Text("Reset cloud data?", style = RevibeType.title.copy(fontSize = 20.sp)) },
+            text = {
+                Column {
+                    Text(
+                        "This permanently deletes the synced copy of your playlists, liked songs, saved albums, followed artists, listening history, searches, import batches and preferences from ReVibe Cloud. Your account and this phone's local library are kept. Other devices keep their local copies until their libraries change.",
+                        style = RevibeType.body,
+                    )
+                    vm.cloudResetError?.let {
+                        Text(
+                            it,
+                            style = RevibeType.caption,
+                            color = AuthError,
+                            modifier = Modifier.padding(top = 10.dp),
+                        )
+                    }
+                    vm.cloudResetNotice?.let {
+                        Text(
+                            it,
+                            style = RevibeType.caption,
+                            color = RevibeColors.TextSecondary,
+                            modifier = Modifier.padding(top = 10.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (vm.cloudResetNotice != null) {
+                            confirmCloudReset = false
+                            vm.dismissCloudResetMessages()
+                        } else {
+                            vm.resetCloudData()
+                        }
+                    },
+                    enabled = !vm.cloudResetBusy,
+                ) {
+                    Text(
+                        when {
+                            vm.cloudResetBusy -> "Deleting…"
+                            vm.cloudResetNotice != null -> "Close"
+                            else -> "Delete cloud data"
+                        },
+                        color = RevibeColors.Danger,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                if (vm.cloudResetNotice == null) {
+                    TextButton(
+                        onClick = {
+                            confirmCloudReset = false
+                            vm.dismissCloudResetMessages()
+                        },
+                        enabled = !vm.cloudResetBusy,
+                    ) {
+                        Text("Cancel", color = RevibeColors.TextSecondary)
+                    }
                 }
             },
         )
@@ -514,6 +605,7 @@ private fun SettingsRow(
     subtitle: String? = null,
     onClick: (() -> Unit)? = null,
     titleColor: Color = RevibeColors.TextPrimary,
+    leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
     showChevron: Boolean = onClick != null,
 ) {
@@ -524,6 +616,10 @@ private fun SettingsRow(
             .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(12.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(
                 title,

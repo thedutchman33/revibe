@@ -4,9 +4,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -32,19 +35,24 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -79,10 +87,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revibe.image.artworkMaterialColors
@@ -93,6 +104,7 @@ import com.revibe.playback.AutoplayState
 import com.revibe.playback.RepeatMode
 import com.revibe.ui.AppViewModel
 import com.revibe.ui.Route
+import com.revibe.ui.components.LyricsAutoScroll
 import com.revibe.update.UpdatePhase
 import com.revibe.ui.theme.RevibeColors
 import com.revibe.ui.theme.RevibeTheme
@@ -152,8 +164,7 @@ fun RevibeAndroidApp(vm: AppViewModel) {
                             Route.Local -> LocalScreen(vm)
                             Route.Settings -> SettingsScreen(vm)
                             Route.Account -> AccountScreen(vm)
-                            Route.ImportPlaylist -> PlaylistImportScreen(vm)
-                            Route.SpotifyImport -> SpotifyImportScreen(vm)
+                            Route.SpotifyAccount -> SpotifyAccountScreen(vm)
                             is Route.AlbumRoute -> AlbumScreen(vm)
                             is Route.ArtistRoute -> ArtistScreen(vm)
                             is Route.PlaylistRoute -> PlaylistScreen(vm)
@@ -171,8 +182,8 @@ fun RevibeAndroidApp(vm: AppViewModel) {
                     FullPlayer(
                         vm = vm,
                         onClose = { playerOpen = false },
-                        onQueue = { queueOpen = true },
-                        onLyrics = { lyricsOpen = true },
+                        onQueue = { queueOpen = !queueOpen },
+                        onLyrics = { lyricsOpen = !lyricsOpen },
                         sleepTimerMinutes = sleepTimerMinutes,
                         onSleepTimer = { minutes ->
                             sleepTimerMinutes = minutes
@@ -205,11 +216,6 @@ fun RevibeAndroidApp(vm: AppViewModel) {
                         createMenuOpen = false
                         vm.showCreatePlaylist = false
                         namingPlaylist = true
-                    },
-                    onImport = {
-                        createMenuOpen = false
-                        vm.showCreatePlaylist = false
-                        vm.beginPlaylistImport()
                     },
                     onDismiss = {
                         createMenuOpen = false
@@ -281,6 +287,7 @@ private fun BottomNavigation(vm: AppViewModel) {
         BottomNavItem("Home", Route.Home, glyph = NavGlyph.HOME),
         BottomNavItem("Search", Route.Search, glyph = NavGlyph.SEARCH),
         BottomNavItem("Your Library", Route.Library, glyph = NavGlyph.LIBRARY),
+        BottomNavItem("Spotify", Route.SpotifyAccount, glyph = NavGlyph.SPOTIFY),
         BottomNavItem("Settings", Route.Settings, glyph = NavGlyph.SETTINGS),
     )
     Row(
@@ -300,8 +307,8 @@ private fun BottomNavigation(vm: AppViewModel) {
                 Route.Search -> route == Route.Search
                 Route.Library -> route == Route.Library || route == Route.Liked || route == Route.Local ||
                     route is Route.PlaylistRoute
-                else -> route == Route.Settings || route == Route.Account ||
-                    route == Route.ImportPlaylist || route == Route.SpotifyImport
+                Route.SpotifyAccount -> route == Route.SpotifyAccount
+                else -> route == Route.Settings || route == Route.Account
             }
             Column(
                 Modifier
@@ -310,7 +317,13 @@ private fun BottomNavigation(vm: AppViewModel) {
                         interactionSource = interaction,
                         indication = null,
                     ) {
-                        if (route != target) vm.navigate(target)
+                        if (route != target) {
+                            if (target == Route.SpotifyAccount) {
+                                vm.beginSpotifyAccountImport()
+                            } else {
+                                vm.navigate(target)
+                            }
+                        }
                     },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
@@ -633,7 +646,7 @@ private fun FullPlayer(
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(16.dp))
         val lyricLines = vm.lyrics?.lines.orEmpty().filter { it.text.isNotBlank() }
         if (lyricLines.isNotEmpty()) {
             Column(
@@ -888,82 +901,250 @@ private fun LyricsScreen(vm: AppViewModel, onClose: () -> Unit) {
     BackHandler { onClose() }
     val lyrics: Lyrics? = vm.lyrics
     val track = state.current
-    val artworkUrl = vm.currentArtworkUrl.takeIf { track != null && vm.currentArtworkTrackId == track.id } ?: track?.artworkUrl
-    Box(Modifier.fillMaxSize().overlayInputBlocker()) {
-        RevibeArtworkBackground(
-            url = artworkUrl,
-            loader = vm.artworkLoader,
-            modifier = Modifier.matchParentSize(),
-            placeholderSeed = track?.title,
-            scrimStart = RevibeColors.Base.copy(alpha = 0.62f),
-            scrimMiddle = RevibeColors.Base.copy(alpha = 0.78f),
-            scrimEnd = RevibeColors.Base.copy(alpha = 0.96f),
-            blurRadius = 44.dp,
-        )
-        Column(
-            Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
-        ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) {
-                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Close lyrics", tint = RevibeColors.TextPrimary, modifier = Modifier.size(30.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text("Lyrics", style = RevibeType.heading, color = RevibeColors.TextPrimary)
-                Text(
-                    state.current?.let { "${it.title} · ${it.artist}" }.orEmpty(),
-                    style = RevibeType.caption,
-                    color = RevibeColors.TextTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            TextButton(onClick = { vm.shiftLyricsOffset(-400) }) { Text("−", color = RevibeColors.TextSecondary) }
-            TextButton(onClick = { vm.shiftLyricsOffset(400) }) { Text("+", color = RevibeColors.TextSecondary) }
-        }
-        when {
-            vm.lyricsLoading -> Text(
-                "Finding lyrics…",
-                style = RevibeType.body,
-                color = RevibeColors.TextSecondary,
-                modifier = Modifier.fillMaxWidth().padding(32.dp),
-                textAlign = TextAlign.Center,
-            )
-            lyrics == null || lyrics.isEmpty -> EmptyState(
-                "No lyrics yet",
-                "ReVibe could not find timed lyrics for this track.",
-                actionLabel = "Retry",
-                onAction = { vm.retryLyrics() },
-            )
-            else -> {
-                val position = state.positionMs + vm.lyricsOffsetMs
-                val activeIndex = lyrics.lines.indexOfLast { it.timeMs <= position }.coerceAtLeast(0)
-                LazyColumn(
-                    Modifier.fillMaxSize().padding(horizontal = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    item { Spacer(Modifier.height(20.dp)) }
-                    itemsIndexed(lyrics.lines) { index, line ->
-                        val active = index == activeIndex && lyrics.hasTimestamps
+    var menuOpen by remember { mutableStateOf(false) }
+    // Spotify's lyrics view takes its flat backdrop from the current artwork.
+    val backdrop = remember(vm.accent) { artworkMaterialColors(vm.accent).primaryContainer }
+
+    Box(Modifier.fillMaxSize().background(backdrop).overlayInputBlocker()) {
+        val lines = lyrics?.lines.orEmpty()
+        val hasTiming = lyrics?.hasTimestamps == true
+        if (lines.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
+                if (vm.lyricsLoading) {
+                    Text(
+                        "Finding lyrics…",
+                        style = RevibeType.body,
+                        color = Color.White.copy(alpha = 0.7f),
+                        textAlign = TextAlign.Center,
+                    )
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("No lyrics yet", style = RevibeType.heading, color = Color.White)
+                        Spacer(Modifier.height(6.dp))
                         Text(
-                            line.text,
-                            style = if (active) {
-                                RevibeType.heading.copy(fontSize = 24.sp, lineHeight = 32.sp)
-                            } else {
-                                RevibeType.heading.copy(fontSize = 22.sp, lineHeight = 30.sp)
-                            },
-                            color = if (active) RevibeColors.TextPrimary else RevibeColors.TextTertiary,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            "ReVibe could not find timed lyrics for this track.",
+                            style = RevibeType.body,
+                            color = Color.White.copy(alpha = 0.65f),
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            "Retry",
+                            style = RevibeType.label.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.16f))
+                                .clickable { vm.retryLyrics() }
+                                .padding(horizontal = 18.dp, vertical = 9.dp),
                         )
                     }
-                    item { Spacer(Modifier.height(40.dp)) }
                 }
             }
+        } else {
+            val position = state.positionMs + vm.lyricsOffsetMs
+            val activeIndex = if (hasTiming) lines.indexOfLast { it.timeMs <= position }.coerceAtLeast(0) else -1
+            val listState = rememberLazyListState()
+            // Half-screen spacers let the first and last lines reach the centre.
+            LyricsAutoScroll(
+                listState = listState,
+                listIndex = activeIndex + 1,
+                enabled = hasTiming,
+            )
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item { Spacer(Modifier.fillParentMaxHeight(0.5f)) }
+                itemsIndexed(lines) { index, line ->
+                    val active = index == activeIndex
+                    val emphasis by animateFloatAsState(
+                        targetValue = if (active) 1f else 0f,
+                        animationSpec = tween(durationMillis = 240),
+                        label = "lyric-emphasis",
+                    )
+                    Text(
+                        line.text,
+                        style = RevibeType.heading.copy(
+                            fontSize = (20f + 4f * emphasis).sp,
+                            lineHeight = (28f + 5f * emphasis).sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        color = lerp(Color.White.copy(alpha = 0.62f), Color.White, emphasis),
+                    )
+                }
+                item { Spacer(Modifier.fillParentMaxHeight(0.5f)) }
+            }
+            // Fade the scrolling lines out under the fixed header and controls.
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(190.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to backdrop,
+                            0.5f to backdrop,
+                            1f to backdrop.copy(alpha = 0f),
+                        ),
+                    ),
+            )
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(400.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to backdrop.copy(alpha = 0f),
+                            0.4f to backdrop.copy(alpha = 0.7f),
+                            0.72f to backdrop.copy(alpha = 0.96f),
+                            1f to backdrop,
+                        ),
+                    ),
+            )
         }
+
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onClose, modifier = Modifier.size(44.dp)) {
+                    Icon(
+                        Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Close lyrics",
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        track?.title ?: "Lyrics",
+                        style = RevibeType.bodyStrong.copy(fontSize = 15.sp),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        track?.artist.orEmpty(),
+                        style = RevibeType.caption.copy(fontSize = 12.sp),
+                        color = Color.White.copy(alpha = 0.65f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Box {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(44.dp)) {
+                        Icon(
+                            Icons.Rounded.MoreVert,
+                            contentDescription = "Lyrics options",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                        modifier = Modifier.width(220.dp),
+                        offset = DpOffset(0.dp, 6.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        containerColor = RevibeColors.SurfaceRaised,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 14.dp,
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                    ) {
+                        LyricsMenuItem("Lyrics −0.4s", Icons.Rounded.Remove) {
+                            menuOpen = false
+                            vm.shiftLyricsOffset(-400)
+                        }
+                        LyricsMenuItem("Lyrics +0.4s", Icons.Rounded.Add) {
+                            menuOpen = false
+                            vm.shiftLyricsOffset(400)
+                        }
+                        Box(
+                            Modifier
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(Color.White.copy(alpha = 0.08f)),
+                        )
+                        LyricsMenuItem("Reload lyrics", Icons.Rounded.Refresh) {
+                            menuOpen = false
+                            vm.retryLyrics()
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            // Bottom player: progress, times, then play/pause.
+            Spacer(Modifier.height(10.dp))
+            PlayerSeekBar(
+                positionMs = state.positionMs,
+                durationMs = state.durationMs,
+                onSeek = vm::seekToFraction,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+            )
+            Row(Modifier.fillMaxWidth().padding(horizontal = 26.dp)) {
+                Text(formatDuration(state.positionMs), style = RevibeType.playerTime, color = Color.White.copy(alpha = 0.6f))
+                Spacer(Modifier.weight(1f))
+                Text(formatDuration(state.durationMs), style = RevibeType.playerTime, color = Color.White.copy(alpha = 0.6f))
+            }
+            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .size(60.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .clickable { vm.togglePlayPause() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (state.isPlaying) "Pause" else "Play",
+                        tint = Color.Black,
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
         }
     }
+}
+
+@Composable
+private fun LyricsMenuItem(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = RevibeColors.TextSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    label,
+                    style = RevibeType.label.copy(fontSize = 14.sp),
+                    color = RevibeColors.TextPrimary,
+                )
+            }
+        },
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        modifier = Modifier.heightIn(min = 46.dp),
+    )
 }
 
 @Composable
@@ -1035,7 +1216,6 @@ private fun AddToPlaylistDialog(vm: AppViewModel, track: Track, onClose: () -> U
 @Composable
 private fun CreatePlaylistOptionsDialog(
     onCreate: () -> Unit,
-    onImport: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -1043,46 +1223,19 @@ private fun CreatePlaylistOptionsDialog(
         containerColor = RevibeColors.SurfaceRaised,
         title = { Text("New playlist", color = RevibeColors.TextPrimary) },
         text = {
-            Column {
-                Text(
-                    "Start a fresh playlist or bring one in from another service.",
-                    style = RevibeType.caption,
-                    color = RevibeColors.TextSecondary,
-                )
-                Spacer(Modifier.height(14.dp))
-                PlaylistOptionRow(
-                    title = "Create playlist",
-                    subtitle = "Start with an empty playlist and add tracks yourself.",
-                    onClick = onCreate,
-                )
-                Spacer(Modifier.height(8.dp))
-                PlaylistOptionRow(
-                    title = "Import playlist from TuneMyMusic",
-                    subtitle = "Move a Spotify playlist with a CSV, TXT, M3U or XSPF export.",
-                    onClick = onImport,
-                )
-            }
+            Text(
+                "Start with an empty playlist and add tracks yourself.",
+                style = RevibeType.caption,
+                color = RevibeColors.TextSecondary,
+            )
         },
         confirmButton = {
+            TextButton(onClick = onCreate) { Text("Create playlist", color = RevibeColors.Accent) }
+        },
+        dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel", color = RevibeColors.TextSecondary) }
         },
     )
-}
-
-@Composable
-private fun PlaylistOptionRow(title: String, subtitle: String, onClick: () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(RevibeColors.Surface)
-            .clickable(onClick = onClick)
-            .padding(14.dp),
-    ) {
-        Text(title, style = RevibeType.bodyStrong, color = RevibeColors.TextPrimary)
-        Spacer(Modifier.height(3.dp))
-        Text(subtitle, style = RevibeType.caption, color = RevibeColors.TextSecondary)
-    }
 }
 
 @Composable

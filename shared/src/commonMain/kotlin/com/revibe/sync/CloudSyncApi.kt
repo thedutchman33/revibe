@@ -11,6 +11,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -259,6 +260,7 @@ class CloudSyncApi(
             market = sync.market,
             autoplay_enabled = sync.autoplayEnabled,
             sync_search_history = sync.syncSearchHistory,
+            pinned_playlist_ids = sync.pinnedPlaylistIds.toList(),
         )
         val response = http.post(config.restUrl("/user_preferences")) {
             cloud(session)
@@ -266,6 +268,32 @@ class CloudSyncApi(
             setBody(writeJson.encodeToString(PreferencesPayload.serializer(), payload))
         }
         ensureSuccess(response)
+    }
+
+    /**
+     * Permanently removes the signed-in user's synced library rows. Account/profile
+     * and device registrations are left alone; the local library is untouched.
+     * Playlist tracks are deleted first, then playlists (their FK would cascade).
+     */
+    suspend fun deleteCloudData(session: StoredSession) = guarded {
+        val tables = listOf(
+            "playlist_tracks",
+            "playlists",
+            "liked_songs",
+            "saved_albums",
+            "followed_artists",
+            "listening_history",
+            "search_history",
+            "import_batches",
+            "user_preferences",
+        )
+        tables.forEach { table ->
+            val response = http.delete(config.restUrl("/$table")) {
+                cloud(session)
+                parameter("user_id", "eq.${session.user.id}")
+            }
+            ensureSuccess(response)
+        }
     }
 
     suspend fun pullPlaylists(session: StoredSession, since: Long?, limit: Int, offset: Int): List<PlaylistRow> =
@@ -592,6 +620,8 @@ class CloudSyncApi(
         val market: String = "IN",
         val autoplay_enabled: Boolean = true,
         val sync_search_history: Boolean = false,
+        /** Null when the server has not applied the pinned-playlist migration yet. */
+        val pinned_playlist_ids: List<String>? = null,
     )
 
     @Serializable private data class PlaylistPayload(
@@ -723,6 +753,8 @@ class CloudSyncApi(
         val market: String,
         val autoplay_enabled: Boolean,
         val sync_search_history: Boolean,
+        // No default: clearing the last pin must still send an explicit empty array.
+        val pinned_playlist_ids: List<String>,
     )
 
     @Serializable private data class DevicePayload(

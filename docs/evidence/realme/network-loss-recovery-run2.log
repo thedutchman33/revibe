@@ -1,0 +1,18 @@
+--------- beginning of main
+11-30 14:14:03.109  2911  2911 E RevibePlayback: player error ERROR_CODE_IO_NETWORK_CONNECTION_FAILED: Source error
+11-30 14:14:03.109  2911  2911 W RevibePlayback: source error ERROR_CODE_IO_NETWORK_CONNECTION_FAILED; recovery 1/20
+11-30 14:14:03.126  2911  2911 I RevibePlayback: state=IDLE pwr=true focus=true interactive=false pos=13473
+11-30 14:14:03.133  2911  2911 I RevibePlaybackService: player state=IDLE pwr=true pos=13473
+11-30 14:14:03.138  2911  2911 I RevibePlayback: isPlaying=false pwr=true focus=true focusPaused=false pos=13473
+11-30 14:14:03.140  2911  2911 I RevibePlaybackService: isPlaying=false pwr=true state=IDLE pos=13473
+11-30 14:14:03.143  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=IDLE
+11-30 14:14:14.600  2911  2911 I RevibePlayback: retrying playback after connectivity loss
+11-30 14:14:14.609  2911  2911 I RevibePlayback: state=BUFFERING pwr=true focus=true interactive=false pos=13473
+11-30 14:14:14.619  2911  2911 I RevibePlaybackService: player state=BUFFERING pwr=true pos=13473
+11-30 14:14:14.626  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=BUFFERING
+11-30 14:14:14.676  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=BUFFERING
+11-30 14:14:16.859  2911  2911 I RevibePlayback: state=READY pwr=true focus=true interactive=false pos=13474
+11-30 14:14:16.897  2911  2911 I RevibePlaybackService: player state=READY pwr=true pos=13474
+11-30 14:14:16.897  2911  2911 I RevibePlayback: isPlaying=true pwr=true focus=true focusPaused=false pos=13474
+11-30 14:14:16.909  2911  2911 I RevibePlaybackService: isPlaying=true pwr=true state=READY pos=13474
+11-30 14:14:16.970  2911  2911 I RevibePlaybackService: notification update required=true keep=true pwr=true state=READY

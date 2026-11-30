@@ -1,11 +1,14 @@
 .gradle/
 build/
+desktopApp/wv2-helper/bin/
+desktopApp/wv2-helper/obj/
 .tooling/
 reference/
 dev-fixtures/
 *.mp4
 *.apk
 *.exe
+desktopApp/spotifyHelperResources/
 *.png
 *.jpg
 !docs/**/*.png

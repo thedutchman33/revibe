@@ -6,13 +6,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.revibe.AppGraph
 import com.revibe.account.AccountState
-import com.revibe.imports.ImportCategorySelection
 import com.revibe.imports.ImportHistoryItem
 import com.revibe.imports.ImportProgress
-import com.revibe.imports.ImportSummary
 import com.revibe.imports.MatchStatus
-import com.revibe.imports.PlaylistFilePreview
-import com.revibe.imports.SpotifyMatchedArchive
+import com.revibe.imports.ImportSummary
+import com.revibe.imports.SpotifyPlaylistPreview
 import com.revibe.account.AuthException
 import com.revibe.account.AuthValidation
 import com.revibe.catalog.ArtistKnowledge
@@ -37,6 +35,8 @@ import com.revibe.personalization.HomepageSectionKind
 import com.revibe.personalization.HomepageSectionManager
 import com.revibe.personalization.UserMaturity
 import com.revibe.playback.PlaybackSession
+import com.revibe.spotify.SpotifyLinkInfo
+import com.revibe.spotify.SpotifyPlaylistMeta
 import com.revibe.ui.theme.RevibeColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -68,8 +68,7 @@ sealed interface Route {
     data object Local : Route
     data object Settings : Route
     data object Account : Route
-    data object ImportPlaylist : Route
-    data object SpotifyImport : Route
+    data object SpotifyAccount : Route
     data class AlbumRoute(val id: String) : Route
     data class ArtistRoute(val id: String) : Route
     data class PlaylistRoute(val id: String) : Route
@@ -296,6 +295,10 @@ class AppViewModel(private val graph: AppGraph) {
         private set
     var compactSidebar by mutableStateOf(false)
         private set
+
+    /** Playlist ids pinned to the top of Your Library, persisted in settings. */
+    var pinnedPlaylistIds by mutableStateOf<Set<String>>(emptySet())
+        private set
     var leftPanelWidth by mutableStateOf(LayoutSpec.LEFT_DEFAULT)
         private set
     var rightPanelWidth by mutableStateOf(LayoutSpec.RIGHT_DEFAULT)
@@ -326,39 +329,54 @@ class AppViewModel(private val graph: AppGraph) {
     var authStartSignUp by mutableStateOf(false)
         private set
     var addToPlaylistTrack by mutableStateOf<Track?>(null)
+    /** Playlist awaiting a delete confirmation from a library context menu. */
+    var playlistPendingDelete by mutableStateOf<Playlist?>(null)
+        private set
     var nowPlayingExpanded by mutableStateOf(false)
     var miniplayer by mutableStateOf(false)
         private set
     var showAboutDialog by mutableStateOf(false)
 
-    var playlistImportPreview by mutableStateOf<PlaylistFilePreview?>(null)
+    /** True while the Spotify account import screen is loading or saving. */
+    var spotifyDirectBusy by mutableStateOf(false)
         private set
-    var playlistImportFileName by mutableStateOf<String?>(null)
+    var spotifyDirectProgress by mutableStateOf(ImportProgress("Ready"))
         private set
-    var playlistImportName by mutableStateOf("")
-    var playlistImportDestination by mutableStateOf<String?>(null)
-    var playlistImportBusy by mutableStateOf(false)
+    var spotifyDirectError by mutableStateOf<String?>(null)
         private set
-    var playlistImportProgress by mutableStateOf(ImportProgress("Ready"))
+    var spotifyAccountPlaylists by mutableStateOf<List<SpotifyPlaylistMeta>?>(null)
         private set
-    var playlistImportError by mutableStateOf<String?>(null)
+    var spotifySelectedUris by mutableStateOf<Set<String>>(emptySet())
         private set
-    var playlistImportSummary by mutableStateOf<ImportSummary?>(null)
+    var spotifyPreviews by mutableStateOf<List<SpotifyPlaylistPreview>>(emptyList())
+        private set
+    var spotifyPreviewIndex by mutableStateOf(0)
+        private set
+    var spotifyPreviewDestination by mutableStateOf<String?>(null)
+    var spotifyPreviewName by mutableStateOf("")
+    var spotifyLinkInput by mutableStateOf("")
+    private var spotifyLinkDraftJob: Job? = null
+    private var spotifyLinkLookupJob: Job? = null
+
+    /** Name and size of the pasted playlist, read before the import starts. */
+    var spotifyLinkInfo by mutableStateOf<SpotifyLinkInfo?>(null)
         private set
 
-    var spotifyArchiveMatches by mutableStateOf<SpotifyMatchedArchive?>(null)
+    /** True when the field holds text that is not a Spotify playlist or album link. */
+    val spotifyLinkInvalid: Boolean
+        get() = spotifyLinkInput.isNotBlank() && !graph.spotifyLink.isPlaylistOrAlbumLink(spotifyLinkInput)
+    var spotifyDirectSummary by mutableStateOf<ImportSummary?>(null)
+
+    /** True when the screen was opened from "Import playlist", so the link form leads. */
+    var spotifyLinkEntry by mutableStateOf(false)
         private set
-    var spotifyImportSelection by mutableStateOf(ImportCategorySelection())
-    var spotifyImportBusy by mutableStateOf(false)
+    var spotifyDirectFailures by mutableStateOf<List<String>>(emptyList())
         private set
-    var spotifyImportProgress by mutableStateOf(ImportProgress("Ready"))
-        private set
-    var spotifyImportError by mutableStateOf<String?>(null)
-        private set
-    var spotifyImportSummary by mutableStateOf<ImportSummary?>(null)
-        private set
-    var spotifyIncludeReview by mutableStateOf(false)
-        private set
+
+    /** Live authentication state for the Spotify web-player session. */
+    val spotifyAuthState = graph.spotify.authenticated
+    val spotifyBrowserLoginAvailable: Boolean
+        get() = graph.spotifyBrowserLogin?.isAvailable == true
 
     var importHistory by mutableStateOf<List<ImportHistoryItem>>(emptyList())
         private set
@@ -401,6 +419,14 @@ class AppViewModel(private val graph: AppGraph) {
     var resetAppDataNotice by mutableStateOf<String?>(null)
         private set
 
+    /** Cloud-only reset state; local library and sign-in stay intact. */
+    var cloudResetBusy by mutableStateOf(false)
+        private set
+    var cloudResetError by mutableStateOf<String?>(null)
+        private set
+    var cloudResetNotice by mutableStateOf<String?>(null)
+        private set
+
     private var searchJob: Job? = null
     private var addToPlaylistJob: Job? = null
     private var volumePersistJob: Job? = null
@@ -437,7 +463,9 @@ class AppViewModel(private val graph: AppGraph) {
             graph.settings.load()
             val loaded = graph.settings.settings.value
             market = loaded.market
+            spotifyLinkInput = loaded.spotifyLinkDraft
             compactSidebar = loaded.compactSidebar
+            pinnedPlaylistIds = loaded.pinnedPlaylistIds
             leftPanelWidth = loaded.leftPanelWidth
             rightPanelWidth = loaded.rightPanelWidth
             rightPanelVisible = loaded.showRightPanel
@@ -486,6 +514,12 @@ class AppViewModel(private val graph: AppGraph) {
                             if (route == Route.Search && searchQuery.length >= 2) performSearch(searchQuery)
                         }
                     }
+            }
+            launch {
+                graph.settings.settings
+                    .map { it.pinnedPlaylistIds }
+                    .distinctUntilChanged()
+                    .collect { pinnedPlaylistIds = it }
             }
             launch {
                 graph.sync.events.collect {
@@ -572,7 +606,7 @@ class AppViewModel(private val graph: AppGraph) {
                 graph.sync.refreshStatus()
                 refreshImportHistory()
             }
-            Route.ImportPlaylist, Route.SpotifyImport -> Unit
+            Route.SpotifyAccount -> Unit
             Route.Search -> Unit
             is Route.AlbumRoute -> loadAlbum(route.id)
             is Route.ArtistRoute -> loadArtist(route.id)
@@ -646,8 +680,6 @@ class AppViewModel(private val graph: AppGraph) {
     fun openAccount() = navigate(Route.Account)
     fun openHome() = navigate(Route.Home)
     fun openSearch() = navigate(Route.Search)
-    fun openImportPlaylist() = navigate(Route.ImportPlaylist)
-    fun openSpotifyImport() = navigate(Route.SpotifyImport)
 
     // --------------------------------------------------------------------- home
 
@@ -1353,200 +1385,430 @@ class AppViewModel(private val graph: AppGraph) {
 
     // ------------------------------------------------------------------ imports
 
-    fun beginPlaylistImport() {
-        showCreatePlaylist = false
-        playlistImportPreview = null
-        playlistImportFileName = null
-        playlistImportName = ""
-        playlistImportDestination = null
-        playlistImportError = null
-        playlistImportSummary = null
-        playlistImportBusy = false
-        playlistImportProgress = ImportProgress("Choose a file")
-        navigate(Route.ImportPlaylist)
-    }
-
-    fun choosePlaylistImportFile() {
-        if (playlistImportBusy) return
+    /**
+     * Opens the Spotify import screen. A signed-in session lands on the import
+     * page with Browse and Sign out; playlists load only after the user chooses
+     * Browse. `focusLink` is true for the "Import playlist" entry point, which
+     * lands on the public link form instead.
+     */
+    fun beginSpotifyAccountImport(focusLink: Boolean = false) {
+        clearSpotifyAccountImport()
+        spotifyLinkEntry = focusLink
+        lookupSpotifyLink(spotifyLinkInput)
+        navigate(Route.SpotifyAccount)
         scope.launch {
-            playlistImportBusy = true
-            playlistImportError = null
-            playlistImportSummary = null
+            spotifyDirectBusy = true
+            spotifyDirectProgress = ImportProgress("Restoring Spotify session")
             try {
-                val file = graph.importFilePicker.pickPlaylistFile() ?: return@launch
-                playlistImportFileName = file.name
-                playlistImportProgress = ImportProgress("Reading ${file.name}")
-                val preview = graph.imports.matchPlaylistFile(file, market) { playlistImportProgress = it }
-                playlistImportPreview = preview
-                playlistImportName = preview.playlistName
-                playlistImportProgress = ImportProgress("Ready to review")
+                graph.spotify.restorePersistedSession()
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
-                playlistImportError = error.message ?: "Could not read that playlist file."
+                spotifyDirectError = error.message ?: "Could not restore the Spotify session."
             } finally {
-                playlistImportBusy = false
+                spotifyDirectBusy = false
             }
         }
     }
 
-    /** Opens the OS download folder; the user still chooses the file in Revibe. */
-    fun openDownloadsFolder() {
+    /** Android path: the WebView harvested the token Spotify's page minted. */
+    fun signInSpotify(session: com.revibe.spotify.SpotifyBrowserSession) {
+        if (spotifyDirectBusy) return
         scope.launch {
-            val opened = runCatching { graph.importFilePicker.openDownloadsFolder() }.getOrDefault(false)
-            if (!opened) showToast("Could not open the Downloads folder. Use the file picker instead.")
-        }
-    }
-
-    fun togglePlaylistImportTrack(index: Int) {
-        val preview = playlistImportPreview ?: return
-        if (index !in preview.tracks.indices || preview.tracks[index].track == null) return
-        playlistImportPreview = preview.copy(
-            tracks = preview.tracks.mapIndexed { i, item ->
-                if (i == index) item.copy(selected = !item.selected) else item
-            },
-        )
-    }
-
-    fun confirmPlaylistImport() {
-        val preview = playlistImportPreview ?: return
-        if (playlistImportBusy || preview.selectedCount == 0) return
-        scope.launch {
-            playlistImportBusy = true
-            playlistImportError = null
+            spotifyDirectBusy = true
+            spotifyDirectError = null
+            spotifyDirectProgress = ImportProgress("Signing in to Spotify")
             try {
-                val summary = graph.imports.commitPlaylistFile(
-                    preview = preview,
-                    destinationPlaylistId = playlistImportDestination,
-                    newPlaylistName = playlistImportName,
-                    market = market,
-                ) { playlistImportProgress = it }
-                playlistImportSummary = summary
-                playlists = withContext(graph.io) { runCatching { graph.library.playlists() }.getOrDefault(playlists) }
-                refreshImportHistory()
-                playlistImportProgress = ImportProgress("Import complete")
-                showToast("Imported ${summary.tracksAdded} tracks")
+                graph.spotify.authenticate(session)
+                loadSpotifyPlaylistsNow()
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
-                playlistImportError = error.message ?: "The playlist import failed."
+                spotifyDirectError = error.message ?: "Spotify sign-in failed."
             } finally {
-                playlistImportBusy = false
+                spotifyDirectBusy = false
             }
         }
     }
 
-    fun openImportedPlaylist() {
-        val id = playlistImportSummary?.primaryPlaylistId ?: return
-        openPlaylist(id)
-    }
-
-    fun beginSpotifyImport() {
-        spotifyArchiveMatches = null
-        spotifyImportSelection = ImportCategorySelection()
-        spotifyImportError = null
-        spotifyImportSummary = null
-        spotifyIncludeReview = false
-        spotifyImportBusy = false
-        spotifyImportProgress = ImportProgress("Choose your Spotify ZIP")
-        navigate(Route.SpotifyImport)
-    }
-
-    fun chooseSpotifyArchive() {
-        if (spotifyImportBusy) return
+    /** Desktop path: opens Spotify's login page in the bundled WebView2 helper. */
+    fun signInSpotifyWithBrowser() {
+        val login = graph.spotifyBrowserLogin ?: return
+        if (spotifyDirectBusy) return
         scope.launch {
-            spotifyImportBusy = true
-            spotifyImportError = null
-            spotifyImportSummary = null
+            spotifyDirectBusy = true
+            spotifyDirectError = null
+            spotifyDirectProgress = ImportProgress("Waiting for Spotify sign-in")
             try {
-                val archive = graph.importFilePicker.pickSpotifyArchive() ?: return@launch
-                spotifyImportProgress = ImportProgress("Reading archive")
-                val matched = graph.imports.matchArchive(archive, market) { spotifyImportProgress = it }
-                spotifyArchiveMatches = matched
-                spotifyImportProgress = ImportProgress("Ready to review")
-            } catch (error: Exception) {
-                spotifyImportError = error.message ?: "Could not read the Spotify archive."
-            } finally {
-                spotifyImportBusy = false
-            }
-        }
-    }
-
-    fun updateImportCategories(selection: ImportCategorySelection) {
-        spotifyImportSelection = selection
-    }
-
-    fun setIncludeSpotifyReview(include: Boolean) {
-        spotifyIncludeReview = include
-        spotifyArchiveMatches = spotifyArchiveMatches?.withReviewSelection(include)
-    }
-
-    fun confirmSpotifyImport() {
-        val matched = spotifyArchiveMatches ?: return
-        if (spotifyImportBusy) return
-        scope.launch {
-            spotifyImportBusy = true
-            spotifyImportError = null
-            try {
-                val summary = graph.imports.commitArchive(matched, spotifyImportSelection) {
-                    spotifyImportProgress = it
+                val session = login.signIn()
+                if (session == null) {
+                    spotifyDirectProgress = ImportProgress("Spotify sign-in cancelled")
+                    return@launch
                 }
-                spotifyImportSummary = summary
+                graph.spotify.authenticate(session)
+                loadSpotifyPlaylistsNow()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                spotifyDirectError = error.message ?: "Spotify sign-in failed."
+            } finally {
+                spotifyDirectBusy = false
+            }
+        }
+    }
+
+    fun signOutSpotify() {
+        if (spotifyDirectBusy) return
+        scope.launch {
+            spotifyDirectBusy = true
+            spotifyDirectProgress = ImportProgress("Signing out of Spotify")
+            try {
+                graph.spotify.logout()
+            } finally {
+                clearSpotifyAccountImport()
+                spotifyDirectBusy = false
+            }
+        }
+    }
+
+    fun loadSpotifyPlaylists() {
+        if (spotifyDirectBusy) return
+        scope.launch {
+            spotifyDirectBusy = true
+            spotifyDirectError = null
+            spotifyDirectProgress = ImportProgress("Loading Spotify playlists")
+            try {
+                loadSpotifyPlaylistsNow()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                spotifyDirectError = error.message ?: "Could not load Spotify playlists."
+            } finally {
+                spotifyDirectBusy = false
+            }
+        }
+    }
+
+    fun toggleSpotifyPlaylist(uri: String) {
+        spotifySelectedUris =
+            if (uri in spotifySelectedUris) spotifySelectedUris - uri else spotifySelectedUris + uri
+    }
+
+    fun selectAllSpotifyPlaylists() {
+        val all = spotifyAccountPlaylists.orEmpty().mapTo(linkedSetOf(), SpotifyPlaylistMeta::uri)
+        spotifySelectedUris = if (spotifySelectedUris.size == all.size) emptySet() else all
+    }
+
+    fun reviewSpotifyPlaylists() {
+        val selected = spotifyAccountPlaylists.orEmpty().filter { it.uri in spotifySelectedUris }
+        if (selected.isEmpty() || spotifyDirectBusy) return
+        scope.launch {
+            spotifyDirectBusy = true
+            spotifyDirectError = null
+            spotifyDirectFailures = emptyList()
+            spotifyDirectProgress = ImportProgress("Loading Spotify tracks")
+            try {
+                val loaded =
+                    graph.spotify.loadPlaylistsForImport(
+                        selected,
+                        onProgress = { current, total ->
+                            spotifyDirectProgress = ImportProgress("Loading Spotify playlists", current, total)
+                        },
+                        onTrackProgress = { _, _, current, total ->
+                            spotifyDirectProgress = ImportProgress("Loading Spotify tracks", current, total)
+                        },
+                    )
+                spotifyDirectFailures = loaded.failures.map { "${it.playlistName}: ${it.reason}" }
+                val previews =
+                    loaded.playlists.map { playlist ->
+                        graph.imports.matchSpotifyPlaylist(
+                            sourceId = playlist.uri,
+                            name = playlist.name,
+                            description = playlist.description,
+                            coverUrl = playlist.image,
+                            tracks = playlist.tracks,
+                            market = market,
+                            reachedTrackLimit = playlist.reachedTrackLimit,
+                        ) { progress -> spotifyDirectProgress = progress }
+                    }
+                spotifyPreviews = previews
+                spotifyPreviewIndex = 0
+                spotifyPreviewName = previews.firstOrNull()?.name.orEmpty()
+                spotifyPreviewDestination = null
+                spotifyDirectProgress = ImportProgress("Ready to review")
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                spotifyDirectError = error.message ?: "Could not load the selected Spotify playlists."
+            } finally {
+                spotifyDirectBusy = false
+            }
+        }
+    }
+
+    /**
+     * Edits the link field and remembers it. The draft is kept when the user
+     * switches between signing in and importing by link, and across relaunches.
+     */
+    fun updateSpotifyLinkInput(text: String) {
+        spotifyLinkInput = text
+        // The previous link's read failure is no longer relevant once the text changes.
+        spotifyDirectError = null
+        spotifyLinkDraftJob?.cancel()
+        spotifyLinkDraftJob = scope.launch {
+            delay(400)
+            runCatching { graph.settings.setSpotifyLinkDraft(text) }
+        }
+        lookupSpotifyLink(text)
+    }
+
+    /** Clears the link bar and its detected preview without starting a new session. */
+    fun clearSpotifyLinkInput() {
+        spotifyLinkDraftJob?.cancel()
+        spotifyLinkLookupJob?.cancel()
+        spotifyLinkInput = ""
+        spotifyLinkInfo = null
+        spotifyDirectError = null
+        scope.launch { runCatching { graph.settings.setSpotifyLinkDraft("") } }
+    }
+
+    /** Reads the pasted playlist's name and size without importing any tracks. */
+    private fun lookupSpotifyLink(text: String) {
+        spotifyLinkLookupJob?.cancel()
+        val trimmed = text.trim()
+        if (!graph.spotifyLink.canHandle(trimmed)) {
+            spotifyLinkInfo = null
+            return
+        }
+        spotifyLinkLookupJob = scope.launch {
+            delay(650)
+            val info = runCatching { graph.spotifyLink.inspect(trimmed) }.getOrNull()
+            if (spotifyLinkInput.trim() == trimmed) spotifyLinkInfo = info
+        }
+    }
+
+    fun importSpotifyLink() {
+        val input = spotifyLinkInput.trim()
+        if (input.isBlank() || spotifyDirectBusy) return
+        scope.launch {
+            spotifyDirectBusy = true
+            spotifyDirectError = null
+            spotifyDirectSummary = null
+            spotifyDirectFailures = emptyList()
+            spotifyDirectProgress = ImportProgress("Reading Spotify link")
+            try {
+                val loaded =
+                    graph.spotifyLink.loadPlaylist(input) { current, total ->
+                        spotifyDirectProgress = ImportProgress("Reading Spotify tracks", current, total ?: 0)
+                    }
+                val preview =
+                    graph.imports.matchSpotifyPlaylist(
+                        sourceId = loaded.uri,
+                        name = loaded.name,
+                        description = loaded.description,
+                        coverUrl = loaded.image,
+                        tracks = loaded.tracks,
+                        market = market,
+                        reachedTrackLimit = loaded.reachedTrackLimit,
+                    ) { progress -> spotifyDirectProgress = progress }
+                spotifyPreviews = listOf(preview)
+                spotifyPreviewIndex = 0
+                spotifyPreviewName = preview.name
+                spotifyPreviewDestination = null
+                spotifyDirectProgress = ImportProgress("Ready to review")
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                spotifyDirectError = error.message ?: "Could not read that Spotify link."
+            } finally {
+                spotifyDirectBusy = false
+            }
+        }
+    }
+
+    fun selectSpotifyPreview(index: Int) {
+        if (index !in spotifyPreviews.indices) return
+        spotifyPreviewIndex = index
+        spotifyPreviewName = spotifyPreviews[index].name
+        spotifyPreviewDestination = null
+    }
+
+    fun toggleSpotifyPreviewTrack(trackIndex: Int) {
+        val preview = spotifyPreviews.getOrNull(spotifyPreviewIndex) ?: return
+        if (trackIndex !in preview.tracks.indices || preview.tracks[trackIndex].track == null) return
+        val updated =
+            preview.copy(
+                tracks =
+                    preview.tracks.mapIndexed { index, item ->
+                        if (index == trackIndex) item.copy(selected = !item.selected) else item
+                    },
+            )
+        spotifyPreviews = spotifyPreviews.mapIndexed { index, item ->
+            if (index == spotifyPreviewIndex) updated else item
+        }
+    }
+
+    fun setAllSpotifyPreviewTracks(selected: Boolean) {
+        val preview = spotifyPreviews.getOrNull(spotifyPreviewIndex) ?: return
+        val updated =
+            preview.copy(
+                tracks =
+                    preview.tracks.map { item ->
+                        if (item.track == null) item else item.copy(selected = selected)
+                    },
+            )
+        spotifyPreviews = spotifyPreviews.mapIndexed { index, item ->
+            if (index == spotifyPreviewIndex) updated else item
+        }
+    }
+
+    /** Selects only the confidently matched tracks, leaving the rest untouched in place. */
+    fun selectOnlyMatchedSpotifyTracks() {
+        val preview = spotifyPreviews.getOrNull(spotifyPreviewIndex) ?: return
+        val updated =
+            preview.copy(
+                tracks =
+                    preview.tracks.map { item ->
+                        if (item.track == null) item else item.copy(selected = item.status == MatchStatus.MATCHED)
+                    },
+            )
+        spotifyPreviews = spotifyPreviews.mapIndexed { index, item ->
+            if (index == spotifyPreviewIndex) updated else item
+        }
+    }
+
+    /** Returns from the review step to the playlist chooser without losing the loaded playlists. */
+    fun backFromSpotifyReview() {
+        if (spotifyDirectBusy) return
+        spotifyPreviews = emptyList()
+        spotifyPreviewIndex = 0
+        spotifyPreviewDestination = null
+        spotifyPreviewName = ""
+        spotifyDirectError = null
+        spotifyDirectProgress = ImportProgress("Ready")
+        spotifyDirectSummary = null
+        spotifyDirectFailures = emptyList()
+    }
+
+    fun confirmSpotifyAccountImport() {
+        if (spotifyPreviews.isEmpty() || spotifyDirectBusy) return
+        if (spotifyPreviews.none { it.selectedCount > 0 }) return
+        scope.launch {
+            spotifyDirectBusy = true
+            spotifyDirectError = null
+            spotifyDirectProgress = ImportProgress("Adding tracks", 0, spotifyPreviews.sumOf { it.selectedCount })
+            try {
+                var imported = 0
+                var lastSummary: ImportSummary? = null
+                spotifyPreviews.forEachIndexed { index, preview ->
+                    if (preview.selectedCount == 0) return@forEachIndexed
+                    val single = spotifyPreviews.size == 1
+                    val destination = if (single) spotifyPreviewDestination else null
+                    val name = if (single) spotifyPreviewName.ifBlank { preview.name } else preview.name
+                    val summary =
+                        graph.imports.commitSpotifyPlaylist(
+                            preview = preview,
+                            destinationPlaylistId = destination,
+                            newPlaylistName = name,
+                        ) { progress ->
+                            spotifyDirectProgress =
+                                if (spotifyPreviews.size == 1) {
+                                    progress
+                                } else {
+                                    ImportProgress(
+                                        "${progress.stage} (${index + 1}/${spotifyPreviews.size})",
+                                        progress.current,
+                                        progress.total,
+                                    )
+                                }
+                        }
+                    imported += summary.tracksAdded
+                    lastSummary = summary
+                }
+                spotifyDirectSummary =
+                    lastSummary?.copy(
+                        tracksAdded = imported,
+                        playlistName = if (spotifyPreviews.size == 1) lastSummary?.playlistName else "Spotify playlists",
+                    )
+                // The summary replaces the review; keep the old previews from
+                // rendering an import footer underneath it.
+                spotifyPreviews = emptyList()
+                spotifyPreviewIndex = 0
                 refreshLibrary()
                 loadHome()
                 refreshImportHistory()
-                spotifyImportProgress = ImportProgress("Import complete")
-                showToast("Spotify import complete")
+                spotifyDirectProgress = ImportProgress("Import complete")
+                showToast("Imported $imported tracks from Spotify")
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
-                spotifyImportError = error.message ?: "The Spotify import failed."
+                spotifyDirectError = error.message ?: "The Spotify import failed."
             } finally {
-                spotifyImportBusy = false
+                spotifyDirectBusy = false
             }
         }
     }
 
-    fun leaveImportScreens() {
-        playlistImportSummary = null
-        spotifyImportSummary = null
-        if (route == Route.ImportPlaylist || route == Route.SpotifyImport) goBack()
+    /**
+     * Leaves the signed-in playlist browser without signing out so the public
+     * link form is reachable after a Spotify account has loaded its playlists.
+     */
+    fun showSpotifyPublicLinkImport() {
+        spotifyAccountPlaylists = null
+        spotifySelectedUris = emptySet()
+        spotifyDirectError = null
+        spotifyDirectProgress = ImportProgress("Ready")
     }
 
-    private fun SpotifyMatchedArchive.withReviewSelection(include: Boolean): SpotifyMatchedArchive = copy(
-        playlists = playlists.map { playlist ->
-            playlist.copy(
-                tracks = playlist.tracks.map { item ->
-                    item.copy(
-                        selected = when (item.status) {
-                            MatchStatus.MATCHED -> true
-                            MatchStatus.NEEDS_REVIEW -> include
-                            else -> false
-                        },
-                    )
-                },
-            )
-        },
-        likedTracks = likedTracks.map { item ->
-            item.copy(
-                selected = when (item.status) {
-                    MatchStatus.MATCHED -> true
-                    MatchStatus.NEEDS_REVIEW -> include
-                    else -> false
-                },
-            )
-        },
-        history = history.map { item ->
-            item.copy(
-                match = item.match.copy(
-                    selected = when (item.match.status) {
-                        MatchStatus.MATCHED -> true
-                        MatchStatus.NEEDS_REVIEW -> include
-                        else -> false
-                    },
-                ),
-            )
-        },
-    )
+    /** Resets the import session; the pasted link draft is deliberately kept. */
+    fun clearSpotifyAccountImport() {
+        spotifyLinkEntry = false
+        spotifyLinkLookupJob?.cancel()
+        spotifyLinkInfo = null
+        spotifyDirectError = null
+        spotifyDirectProgress = ImportProgress("Ready")
+        spotifyAccountPlaylists = null
+        spotifySelectedUris = emptySet()
+        spotifyPreviews = emptyList()
+        spotifyPreviewIndex = 0
+        spotifyPreviewDestination = null
+        spotifyPreviewName = ""
+        spotifyDirectSummary = null
+        spotifyDirectFailures = emptyList()
+    }
+
+    private suspend fun loadSpotifyPlaylistsNow() {
+        spotifyDirectProgress = ImportProgress("Loading Spotify playlists")
+        val playlists = graph.spotify.loadPlaylists()
+        spotifyAccountPlaylists = playlists
+        spotifySelectedUris = emptySet()
+        spotifyDirectProgress = ImportProgress("Ready to choose playlists")
+    }
+
+    fun leaveImportScreens() {
+        spotifyDirectSummary = null
+        if (route == Route.SpotifyAccount) goBack()
+    }
+
+    fun requestPlaylistDelete(playlist: Playlist) {
+        playlistPendingDelete = playlist
+    }
+
+    fun cancelPlaylistDelete() {
+        playlistPendingDelete = null
+    }
+
+    fun confirmDeletePlaylist() {
+        val playlist = playlistPendingDelete ?: return
+        playlistPendingDelete = null
+        deletePlaylist(playlist.id)
+    }
 
     fun deletePlaylist(playlistId: String) {
         scope.launch {
             withContext(graph.io) { runCatching { graph.library.deletePlaylist(playlistId) } }
             playlists = playlists.filterNot { it.id == playlistId }
+            prunePinnedPlaylists(playlists)
             if (route == Route.PlaylistRoute(playlistId)) goBack()
             showToast("Playlist deleted")
         }
@@ -2179,6 +2441,26 @@ class AppViewModel(private val graph: AppGraph) {
         scope.launch { graph.settings.setCompactSidebar(compactSidebar) }
     }
 
+    /** Drops pins whose playlists no longer exist (removed here or by another device). */
+    private fun prunePinnedPlaylists(playlists: List<Playlist>) {
+        val existing = playlists.mapTo(mutableSetOf()) { it.id }
+        val pruned = pinnedPlaylistIds.intersect(existing)
+        if (pruned != pinnedPlaylistIds) {
+            pinnedPlaylistIds = pruned
+            scope.launch { graph.settings.setPinnedPlaylistIds(pruned) }
+        }
+    }
+
+    fun togglePlaylistPin(playlistId: String) {
+        val updated = if (playlistId in pinnedPlaylistIds) {
+            pinnedPlaylistIds - playlistId
+        } else {
+            pinnedPlaylistIds + playlistId
+        }
+        pinnedPlaylistIds = updated
+        scope.launch { graph.settings.setPinnedPlaylistIds(updated) }
+    }
+
     fun resizeLeftPanel(width: Float) {
         leftPanelWidth = LayoutSpec.clampLeft(width)
         scheduleLayoutPersist()
@@ -2207,6 +2489,18 @@ class AppViewModel(private val graph: AppGraph) {
         if (!rightPanelVisible) {
             rightPanelVisible = true
             scope.launch { graph.settings.setRightPanel(true) }
+        }
+    }
+
+    /**
+     * Opens the lyrics/queue rail. Pressing the same tab again returns the rail
+     * to Now playing without hiding the whole panel.
+     */
+    fun toggleRightTab(tab: RightTab) {
+        if (rightPanelVisible && rightTab == tab) {
+            selectRightTab(RightTab.NOW_PLAYING)
+        } else {
+            selectRightTab(tab)
         }
     }
 
@@ -2528,6 +2822,39 @@ class AppViewModel(private val graph: AppGraph) {
     fun dismissResetAppDataMessages() {
         resetAppDataError = null
         resetAppDataNotice = null
+    }
+
+    /**
+     * Deletes the signed-in account's synced library rows from ReVibe Cloud. The
+     * local library and account are kept, and queued uploads are dropped so the
+     * just-deleted rows are not immediately re-sent.
+     */
+    fun resetCloudData() {
+        if (cloudResetBusy) return
+        if (accountState.value !is AccountState.SignedIn) {
+            openAuthModal()
+            return
+        }
+        cloudResetBusy = true
+        cloudResetError = null
+        cloudResetNotice = null
+        scope.launch {
+            try {
+                graph.sync.resetCloudData()
+                cloudResetNotice = "Cloud data deleted. This device's local library is unchanged."
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                cloudResetError = error.message ?: "Could not delete cloud data."
+            } finally {
+                cloudResetBusy = false
+            }
+        }
+    }
+
+    fun dismissCloudResetMessages() {
+        cloudResetError = null
+        cloudResetNotice = null
     }
 
     fun shutdown() {

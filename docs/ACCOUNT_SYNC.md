@@ -4,7 +4,8 @@ Revibe remains local-first. SQLite is the device library and still works with no
 Auth provides accounts and Supabase Postgres is the central replication store. InnerTubeX remains the
 only online catalog, stream resolver and native queue.
 
-> **Cloud status:** both migrations are applied to the live project. Verified on 2026-11-28 with a
+> **Cloud status:** the first two migrations are applied to the live project; apply
+> `20261130000100_pinned_playlists.sql` before testing linked pin state. Verified on 2026-11-28 with a
 > real account against `gvwcgewdyflumqbajwvm.supabase.co`:
 >
 > - email sign-up returned a session and created the profile/preferences rows via the trigger;
@@ -24,7 +25,7 @@ only online catalog, stream resolver and native queue.
 ## Set up a project
 
 1. Create a Supabase project.
-2. Apply the versioned migrations with the Supabase CLI (the second one is required for 0.9.2):
+2. Apply the versioned migrations with the Supabase CLI (all three are required by the current client):
    ```bash
    supabase link --project-ref <project-ref>
    supabase db push
@@ -35,6 +36,8 @@ only online catalog, stream resolver and native queue.
    adds unique playlist entries, provenance, `saved_albums`, `import_batches`, RLS/grants and the
    updated replace/soft-delete RPCs. Existing `auth.users` rows are backfilled into profiles and
    preferences.
+   [`20261130000100_pinned_playlists.sql`](../supabase/migrations/20261130000100_pinned_playlists.sql)
+   adds the synchronized `pinned_playlist_ids` array to `user_preferences`.
 3. In Authentication, enable Email/Password and set the minimum password length to **8** so the
    server matches the desktop form. Configure the Site URL / redirect allow-list if email
    confirmation or password recovery should return to a hosted page.
@@ -99,6 +102,7 @@ testing recovery.
 | Search history | `search_history` | **Opt-in**; off by default; provenance |
 | Import batch metadata | `import_batches` | Source, fingerprint, date, category counts and undo state; never archive bytes |
 | Market / autoplay / search-history preference | `user_preferences` | |
+| Pinned library playlists | `user_preferences` | `pinned_playlist_ids`; last-writer-wins with the other preferences |
 | Profile name / avatar URL | `profiles` | Email comes from Auth |
 | Device registration | `user_devices` | Device id, name, platform, last seen |
 

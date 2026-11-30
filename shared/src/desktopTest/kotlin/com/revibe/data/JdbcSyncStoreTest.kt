@@ -153,6 +153,21 @@ class JdbcSyncStoreTest {
     }
 
     @Test
+    fun `clearing the sync queue drops pending uploads and tombstones`() = runBlocking {
+        val store = newStore("clear-queue")
+        val playlist = store.createPlaylist("Temporary")
+        store.addLikedTrack(onlineTrack())
+        store.deletePlaylist(playlist.id)
+        assertTrue(store.pendingChanges(100).isNotEmpty())
+        assertTrue(store.pendingTombstones(10).isNotEmpty())
+
+        store.clearSyncQueue()
+
+        assertTrue(store.pendingChanges(100).isEmpty())
+        assertTrue(store.pendingTombstones(10).isEmpty())
+    }
+
+    @Test
     fun `history rows carry stable cloud ids and a pending upload`() = runBlocking {
         val store = newStore("history")
         val track = onlineTrack()
@@ -170,16 +185,26 @@ class JdbcSyncStoreTest {
         val store = newStore("prefs")
         store.associateAccount("user-a", "a@example.com")
         store.setSetting("market", "IN")
+        store.setSetting("pinnedPlaylistIds", "pl-a\npl-b")
         store.bootstrapAccount("user-a", includeSearchHistory = false)
+        assertEquals(setOf("pl-a", "pl-b"), store.preferencesForSync().pinnedPlaylistIds)
 
         store.applyRemotePreferences(
-            SyncedPreferences(market = "GB", autoplayEnabled = false, syncSearchHistory = true, updatedAt = 1),
+            SyncedPreferences(
+                market = "GB",
+                autoplayEnabled = false,
+                syncSearchHistory = true,
+                pinnedPlaylistIds = setOf("pl-c"),
+                updatedAt = 1,
+            ),
         )
 
         assertEquals("GB", store.getSetting("market"))
         assertEquals("false", store.getSetting("autoplayEnabled"))
         assertEquals("true", store.getSetting("syncSearchHistory"))
+        assertEquals("pl-c", store.getSetting("pinnedPlaylistIds"))
         assertEquals("GB", store.preferencesForSync().market)
+        assertEquals(setOf("pl-c"), store.preferencesForSync().pinnedPlaylistIds)
     }
 
     @Test

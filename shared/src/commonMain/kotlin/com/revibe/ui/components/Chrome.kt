@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -31,7 +33,9 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
@@ -50,6 +54,7 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import com.revibe.account.AccountState
 import com.revibe.sync.SyncPhase
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Search
@@ -60,6 +65,7 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -191,16 +197,14 @@ fun TopBar(
                     tint = RevibeColors.TextSecondary,
                     hoverTint = RevibeColors.TextPrimary,
                 )
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ReelHouseTopBarAction()
                     UpdateTopBarAction(vm, update)
-                    if (homeBesideSearch) {
-                        // Keep the pills anchored while the home disc relocates.
-                        Spacer(Modifier.width(48.dp))
-                    } else {
-                        HomeTopBarAction(vm)
-                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (!homeBesideSearch) {
+                    HomeTopBarAction(vm)
                 }
             }
         }
@@ -233,6 +237,8 @@ fun TopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.End,
             ) {
+                ConnectSpotifyTopBarAction(vm)
+                Spacer(Modifier.width(6.dp))
                 IconAction(
                     Icons.Rounded.Notifications,
                     contentDescription = "Notifications",
@@ -399,6 +405,37 @@ fun TopBar(
             }
         }
     }
+    }
+}
+
+/**
+ * Green shortcut to the Spotify import page. It opens the same sign-in /
+ * playlist chooser route as the library's Import action, in the middle panel.
+ */
+@Composable
+private fun ConnectSpotifyTopBarAction(vm: AppViewModel) {
+    val shape = RoundedCornerShape(17.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Row(
+        Modifier
+            .height(34.dp)
+            .clip(shape)
+            .background(if (hovered) RevibeColors.AccentHover else RevibeColors.Accent)
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null) { vm.beginSpotifyAccountImport() }
+            .pointerHoverIcon(PointerIcon.Hand)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        SpotifyLogo(size = 16.dp)
+        Text(
+            "Connect Spotify",
+            style = RevibeType.caption.copy(fontWeight = FontWeight.Bold),
+            color = RevibeColors.OnAccent,
+            maxLines = 1,
+        )
     }
 }
 
@@ -632,12 +669,15 @@ fun Sidebar(
     var searching by remember { mutableStateOf(false) }
     var alphabetical by remember { mutableStateOf(false) }
 
-    val playlists = remember(vm.playlists, vm.recentlyPlayedPlaylists, librarySearch, alphabetical) {
-        PlaylistRecency.order(vm.playlists, vm.recentlyPlayedPlaylists)
+    val playlists = remember(vm.playlists, vm.recentlyPlayedPlaylists, vm.pinnedPlaylistIds, librarySearch, alphabetical) {
+        val ordered = PlaylistRecency.order(vm.playlists, vm.recentlyPlayedPlaylists)
             .map { it.playlist }
             .filter { it.name.contains(librarySearch, ignoreCase = true) }
             .let { if (alphabetical) it.sortedBy { p -> p.name.lowercase() } else it }
+        PlaylistRecency.pinFirst(ordered, vm.pinnedPlaylistIds)
     }
+    val pinnedPlaylists = playlists.filter { it.id in vm.pinnedPlaylistIds }
+    val unpinnedPlaylists = playlists.filterNot { it.id in vm.pinnedPlaylistIds }
     val albums = remember(vm.likedAlbums, librarySearch, alphabetical) {
         vm.likedAlbums
             .filter { it.title.contains(librarySearch, ignoreCase = true) || it.artist.contains(librarySearch, ignoreCase = true) }
@@ -677,31 +717,6 @@ fun Sidebar(
                 }
             }
             Spacer(Modifier.weight(1f))
-            if (!compact) {
-                Row(
-                    Modifier
-                        .height(32.dp)
-                        .widthIn(min = 84.dp)
-                        .clip(CircleShape)
-                        .background(RevibeColors.SurfaceRaised)
-                        .clickable { vm.showCreatePlaylist = true }
-                        .pointerHoverIcon(PointerIcon.Hand)
-                        .padding(horizontal = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, tint = RevibeColors.TextPrimary, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(3.dp))
-                    Text(
-                        "Create",
-                        style = RevibeType.caption.copy(fontWeight = FontWeight.Bold, fontSize = 11.5.sp),
-                        color = RevibeColors.TextPrimary,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-                Spacer(Modifier.width(2.dp))
-            }
             IconAction(
                 icon = Icons.Rounded.OpenInFull,
                 contentDescription = if (compact) "Expand library" else "Collapse library",
@@ -713,9 +728,18 @@ fun Sidebar(
         }
 
         if (!compact) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(4.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LibraryHeaderAction("Create", Icons.Rounded.Add, primary = false, Modifier.weight(1f)) { vm.showCreatePlaylist = true }
+                LibraryHeaderAction("Import", Icons.Rounded.FileDownload, primary = true, Modifier.weight(1f)) { vm.beginSpotifyAccountImport() }
+            }
+            Spacer(Modifier.height(8.dp))
             LibraryChipRow(
-                labels = listOf("All", "Playlists", "Albums", "Artists"),
+                labels = listOf("All", "Playlists", "Albums", "Artists", "Pinned"),
                 selected = libraryTabLabel(vm.libraryTab),
                 onSelect = { label -> vm.selectLibraryTab(labelToTab(label)) },
             )
@@ -774,13 +798,50 @@ fun Sidebar(
                 )
             }
             if (vm.libraryTab == 0 || vm.libraryTab == 1) {
-                items(playlists, key = { "pl-${it.id}" }) { playlist ->
+                items(pinnedPlaylists, key = { "pl-${it.id}" }) { playlist ->
                     PlaylistRow(
                         playlist = playlist,
                         selected = vm.route is Route.PlaylistRoute && (vm.route as Route.PlaylistRoute).id == playlist.id,
                         playing = vm.playingPlaylistId == playlist.id,
                         compact = compact,
+                        pinned = true,
                         onClick = { vm.openPlaylist(playlist.id) },
+                        onTogglePin = { vm.togglePlaylistPin(playlist.id) },
+                        onDelete = { vm.requestPlaylistDelete(playlist) },
+                    )
+                }
+                items(unpinnedPlaylists, key = { "pl-${it.id}" }) { playlist ->
+                    PlaylistRow(
+                        playlist = playlist,
+                        selected = vm.route is Route.PlaylistRoute && (vm.route as Route.PlaylistRoute).id == playlist.id,
+                        playing = vm.playingPlaylistId == playlist.id,
+                        compact = compact,
+                        pinned = false,
+                        onClick = { vm.openPlaylist(playlist.id) },
+                        onTogglePin = { vm.togglePlaylistPin(playlist.id) },
+                        onDelete = { vm.requestPlaylistDelete(playlist) },
+                    )
+                }
+            }
+            if (vm.libraryTab == 4) {
+                if (pinnedPlaylists.isEmpty()) {
+                    item(key = "pinned-empty") {
+                        CaptionLabel(
+                            text = "Pin a playlist to keep it here",
+                            modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 2.dp),
+                        )
+                    }
+                }
+                items(pinnedPlaylists, key = { "pl-${it.id}" }) { playlist ->
+                    PlaylistRow(
+                        playlist = playlist,
+                        selected = vm.route is Route.PlaylistRoute && (vm.route as Route.PlaylistRoute).id == playlist.id,
+                        playing = vm.playingPlaylistId == playlist.id,
+                        compact = compact,
+                        pinned = true,
+                        onClick = { vm.openPlaylist(playlist.id) },
+                        onTogglePin = { vm.togglePlaylistPin(playlist.id) },
+                        onDelete = { vm.requestPlaylistDelete(playlist) },
                     )
                 }
             }
@@ -831,13 +892,60 @@ fun Sidebar(
 }
 
 @Composable
+private fun LibraryHeaderAction(
+    label: String,
+    icon: ImageVector,
+    primary: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val foreground = if (primary) RevibeColors.OnAccent else RevibeColors.TextPrimary
+    Row(
+        modifier
+            .height(32.dp)
+            .clip(CircleShape)
+            .background(
+                when {
+                    primary && hovered -> RevibeColors.AccentHover
+                    primary -> RevibeColors.Accent
+                    hovered -> RevibeColors.SurfaceHover
+                    else -> RevibeColors.SurfaceRaised
+                },
+            )
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .pointerHoverIcon(PointerIcon.Hand),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = foreground, modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(
+            label,
+            style = RevibeType.caption.copy(fontWeight = FontWeight.Bold, fontSize = 11.5.sp),
+            color = foreground,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun LibraryChipRow(
     labels: List<String>,
     selected: String,
     onSelect: (String) -> Unit,
 ) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        items(labels) { label ->
+    // The sidebar is too narrow for five chips on one line, so the last filter
+    // wraps instead of being clipped out of reach.
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        labels.forEach { label ->
             Chip(
                 text = label,
                 selected = label == selected,
@@ -859,6 +967,7 @@ private fun libraryTabFor(tab: Int): String = when (tab) {
     1 -> "Playlists"
     2 -> "Albums"
     3 -> "Artists"
+    4 -> "Pinned"
     else -> "All"
 }
 
@@ -868,6 +977,7 @@ private fun labelToTab(label: String): Int = when (label) {
     "Playlists" -> 1
     "Albums" -> 2
     "Artists" -> 3
+    "Pinned" -> 4
     else -> 0
 }
 
@@ -911,25 +1021,77 @@ private fun PlaylistRow(
     selected: Boolean,
     playing: Boolean,
     compact: Boolean,
+    pinned: Boolean,
     onClick: () -> Unit,
+    onTogglePin: () -> Unit,
+    onDelete: () -> Unit,
 ) {
-    LibraryRow(
-        title = playlist.name,
-        subtitle = "Playlist · ${playlist.trackCount} songs",
-        compact = compact,
-        selected = selected,
-        playing = playing,
-        onClick = onClick,
-    ) {
-        if (!playlist.artworkUrl.isNullOrBlank()) {
-            Artwork(playlist.artworkUrl, Modifier.size(48.dp), cornerRadius = 4.dp)
-        } else {
-            Box(
-                Modifier.size(48.dp).clip(RoundedCornerShape(4.dp)).background(gradientFor(playlist.id)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = RevibeColors.OnAccent.copy(alpha = 0.85f), modifier = Modifier.size(19.dp))
+    var menuOpen by remember { mutableStateOf(false) }
+    val pinAction: (@Composable () -> Unit)? = if (compact) {
+        null
+    } else {
+        {
+            IconAction(
+                icon = Icons.Rounded.PushPin,
+                contentDescription = if (pinned) "Unpin playlist" else "Pin playlist",
+                onClick = onTogglePin,
+                size = 28.dp,
+                iconSize = 15.dp,
+                tint = if (pinned) RevibeColors.Accent else RevibeColors.TextTertiary,
+            )
+        }
+    }
+    Box(Modifier.fillMaxWidth().secondaryClick { menuOpen = true }) {
+        LibraryRow(
+            title = playlist.name,
+            subtitle = "Playlist · ${playlist.trackCount} songs",
+            compact = compact,
+            badge = if (playlist.sourcePlatform == "spotify") "Spotify" else null,
+            selected = selected,
+            playing = playing,
+            onClick = onClick,
+            trailing = pinAction,
+        ) {
+            if (!playlist.artworkUrl.isNullOrBlank()) {
+                Artwork(playlist.artworkUrl, Modifier.size(48.dp), cornerRadius = 4.dp)
+            } else {
+                Box(
+                    Modifier.size(48.dp).clip(RoundedCornerShape(4.dp)).background(gradientFor(playlist.id)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = RevibeColors.OnAccent.copy(alpha = 0.85f), modifier = Modifier.size(19.dp))
+                }
             }
+        }
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            modifier = Modifier.background(RevibeColors.SurfaceRaised),
+        ) {
+            DropdownMenuItem(
+                text = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Delete,
+                            contentDescription = null,
+                            tint = RevibeColors.Danger,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            "Delete playlist",
+                            style = RevibeType.bodyStrong.copy(fontSize = 13.sp),
+                            color = RevibeColors.Danger,
+                        )
+                    }
+                },
+                onClick = {
+                    menuOpen = false
+                    onDelete()
+                },
+            )
         }
     }
 }
@@ -939,9 +1101,11 @@ private fun LibraryRow(
     title: String,
     subtitle: String,
     compact: Boolean,
+    badge: String? = null,
     onClick: () -> Unit,
     selected: Boolean = false,
     playing: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null,
     leading: @Composable () -> Unit,
 ) {
     HoverSurface(
@@ -967,7 +1131,18 @@ private fun LibraryRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(subtitle, style = RevibeType.caption.copy(fontSize = 12.sp), color = RevibeColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        if (badge != null) {
+                            Text(
+                                badge,
+                                style = RevibeType.caption.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp),
+                                color = Color(0xFF1DB954),
+                                maxLines = 1,
+                            )
+                            Text("·", style = RevibeType.caption.copy(fontSize = 12.sp), color = RevibeColors.TextSecondary)
+                        }
+                        Text(subtitle, style = RevibeType.caption.copy(fontSize = 12.sp), color = RevibeColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 if (playing) {
                     Icon(
@@ -978,6 +1153,7 @@ private fun LibraryRow(
                     )
                     Spacer(Modifier.width(4.dp))
                 }
+                trailing?.invoke()
             }
         }
     }
@@ -1177,7 +1353,7 @@ fun PlayerBar(vm: AppViewModel) {
                 IconAction(
                     PlayerLyricsIcon,
                     contentDescription = "Lyrics",
-                    onClick = { vm.selectRightTab(RightTab.LYRICS) },
+                    onClick = { vm.toggleRightTab(RightTab.LYRICS) },
                     size = 36.dp,
                     iconSize = 22.dp,
                     tint = if (vm.rightTab == RightTab.LYRICS && vm.rightPanelVisible) RevibeColors.Accent else RevibeColors.PlayerMuted,
@@ -1185,7 +1361,7 @@ fun PlayerBar(vm: AppViewModel) {
                 IconAction(
                     PlayerQueueIcon,
                     contentDescription = "Queue",
-                    onClick = { vm.selectRightTab(RightTab.QUEUE) },
+                    onClick = { vm.toggleRightTab(RightTab.QUEUE) },
                     size = 36.dp,
                     iconSize = 22.dp,
                     tint = if (vm.rightTab == RightTab.QUEUE && vm.rightPanelVisible) RevibeColors.Accent else RevibeColors.PlayerMuted,

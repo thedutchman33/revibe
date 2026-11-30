@@ -105,6 +105,8 @@ data class Playlist(
     val artworkUrl: String? = null,
     /** A user-selected cover. Empty means fall back to the first track cover. */
     val coverUrl: String? = null,
+    /** The platform this playlist was imported from, when it came from an import. */
+    val sourcePlatform: String? = null,
 )
 
 /** A playlist row with a unique entry id, explicit order and real added-at timestamp. */
@@ -242,6 +244,10 @@ data class AppSettings(
     val autoplayEnabled: Boolean = true,
     val syncSearchHistory: Boolean = false,
     val lastRoute: String = "home",
+    /** Last pasted Spotify playlist link, kept across mode switches and restarts. */
+    val spotifyLinkDraft: String = "",
+    /** Playlists the user pinned to the top of their library. */
+    val pinnedPlaylistIds: Set<String> = emptySet(),
 )
 
 data class ScanReport(
