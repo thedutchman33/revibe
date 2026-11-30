@@ -5,6 +5,8 @@ import coil3.SingletonImageLoader
 import com.revibe.AndroidRevibe
 import com.revibe.createAndroidRevibe
 import com.revibe.ui.AppViewModel
+import com.revibe.update.UpdateNotifications
+import com.revibe.update.UpdateScheduler
 
 /**
  * Process-wide Revibe state. The playback controller lives here rather than in
@@ -21,6 +23,8 @@ class RevibeApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        UpdateNotifications.ensureChannels(this)
+        UpdateScheduler.schedule(this)
         revibe = createAndroidRevibe(this, BuildConfig.VERSION_NAME)
         // Every AsyncImage, artwork loader and Media3 notification in the process
         // resolves through this one cache and fallback chain.

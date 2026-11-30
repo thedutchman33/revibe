@@ -8,6 +8,7 @@ androidTargetSdk = "37"
 androidx-activity = "1.13.0"
 media3 = "1.11.1"
 androidx-core = "1.17.0"
+androidx-work = "2.12.0"
 robolectric = "4.18.1"
 androidx-test-core = "1.7.0"
 coroutines = "1.11.0"
@@ -41,6 +42,7 @@ innertubex = { module = "com.github.MetrolistGroup.innertubex:innertubex", versi
 jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activity" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidx-core" }
+androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "androidx-work" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 androidx-test-core = { module = "androidx.test:core", version.ref = "androidx-test-core" }
 media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }

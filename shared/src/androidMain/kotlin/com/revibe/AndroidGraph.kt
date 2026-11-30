@@ -38,14 +38,7 @@ import com.revibe.recommendation.InnerTubeNativeQueueProvider
 import com.revibe.settings.SettingsRepository
 import com.revibe.sync.CloudSyncApi
 import com.revibe.sync.SyncEngine
-import com.revibe.update.AndroidPublisherVerifier
-import com.revibe.update.AndroidUpdateDownloader
-import com.revibe.update.AndroidUpdateHasher
-import com.revibe.update.AndroidUpdateInstaller
-import com.revibe.update.AndroidUpdateManifestClient
-import com.revibe.update.AndroidUpdateStateStore
-import com.revibe.update.UpdateConfig
-import com.revibe.update.UpdateService
+import com.revibe.update.createAndroidUpdateService
 import com.revibe.youtube.YouTubeMusicSource
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
@@ -198,23 +191,7 @@ fun createAndroidRevibe(context: Context, appVersion: String): AndroidRevibe {
     )
 
     // Same release channel as desktop; the manifest client picks the APK asset.
-    val updates = UpdateService(
-        config = UpdateConfig(
-            currentVersion = RevibeBuildInfo.version,
-            manifestUrl = "https://api.github.com/repos/thedutchman33/revibe/releases/latest",
-            publisher = "",
-            updatesDirectory = java.io.File(context.cacheDir, "updates").apply { mkdirs() }.absolutePath,
-            allowUnsignedInstaller = true,
-            installerExtensions = listOf("apk"),
-        ),
-        manifestClient = AndroidUpdateManifestClient(RevibeBuildInfo.version),
-        downloader = AndroidUpdateDownloader(),
-        hasher = AndroidUpdateHasher,
-        publisherVerifier = AndroidPublisherVerifier,
-        installer = AndroidUpdateInstaller(context),
-        stateStore = AndroidUpdateStateStore(context),
-        scope = appScope,
-    )
+    val updates = createAndroidUpdateService(context, appScope)
 
     val graph = AppGraph(
         catalog = catalog,

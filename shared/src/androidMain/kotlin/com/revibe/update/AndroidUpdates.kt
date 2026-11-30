@@ -6,6 +6,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.revibe.RevibeBuildInfo
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -233,6 +235,34 @@ internal class AndroidUpdateInstaller(private val context: Context) : UpdateInst
     override suspend fun discard(installerPath: String) {
         runCatching { File(installerPath).delete() }
     }
+}
+
+const val ANDROID_UPDATE_MANIFEST_URL =
+    "https://api.github.com/repos/thedutchman33/revibe/releases/latest"
+
+/** One construction path for the UI and the background update worker. */
+internal fun createAndroidUpdateService(
+    context: Context,
+    scope: CoroutineScope,
+): UpdateService {
+    val updatesDirectory = File(context.cacheDir, "updates").apply { mkdirs() }
+    return UpdateService(
+        config = UpdateConfig(
+            currentVersion = RevibeBuildInfo.version,
+            manifestUrl = ANDROID_UPDATE_MANIFEST_URL,
+            publisher = "",
+            updatesDirectory = updatesDirectory.absolutePath,
+            allowUnsignedInstaller = true,
+            installerExtensions = listOf("apk"),
+        ),
+        manifestClient = AndroidUpdateManifestClient(RevibeBuildInfo.version),
+        downloader = AndroidUpdateDownloader(),
+        hasher = AndroidUpdateHasher,
+        publisherVerifier = AndroidPublisherVerifier,
+        installer = AndroidUpdateInstaller(context),
+        stateStore = AndroidUpdateStateStore(context),
+        scope = scope,
+    )
 }
 
 internal class AndroidUpdateStateStore(context: Context) : UpdateStateStore {
