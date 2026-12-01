@@ -101,43 +101,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  ios-framework:
-    name: iOS simulator framework
-    runs-on: macos-15
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-          cache: gradle
-
-      - uses: gradle/actions/setup-gradle@v4
-
-      - name: Make Gradle wrapper executable
-        run: chmod +x gradlew
-
-      - name: Compile shared iOS framework
-        run: ./gradlew :shared:linkDebugFrameworkIosSimulatorArm64 --console=plain
-
-      - name: Verify framework
-        shell: bash
-        run: |
-          set -euo pipefail
-          framework="shared/build/bin/iosSimulatorArm64/debugFramework/Shared.framework"
-          test -d "$framework"
-          test -f "$framework/Shared"
-          lipo -info "$framework/Shared"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: revibe-ios-simulator-framework
-          path: shared/build/bin/iosSimulatorArm64/debugFramework/Shared.framework
-          if-no-files-found: error
-          retention-days: 14
-
   ios-app:
     name: iOS app and unsigned IPA
     runs-on: macos-15
@@ -164,6 +127,15 @@ jobs:
           xcodebuild -version
           xcodegen --version
 
+      - name: Link shared iOS framework
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :shared:linkDebugFrameworkIosSimulatorArm64 --console=plain
+          framework="shared/build/bin/iosSimulatorArm64/debugFramework/Shared.framework"
+          test -f "$framework/Shared"
+          lipo -info "$framework/Shared"
+
       - name: Generate Xcode project
         working-directory: iosApp
         run: xcodegen generate
@@ -178,6 +150,9 @@ jobs:
             -configuration Debug \
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
+            -arch arm64 \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=YES \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -204,6 +179,8 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
+            -arch arm64 \
+            ARCHS=arm64 \
             -derivedDataPath build-device \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \

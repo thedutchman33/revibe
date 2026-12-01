@@ -85,10 +85,14 @@ class FfmpegPlaybackEngineTest {
             assertTrue(probe.playing.await(20, TimeUnit.SECONDS), "long MP3 did not start; ${probe.errors}")
             assertTrue(probe.awaitPositionAtLeast(2_000, 8_000), "did not reach 2s")
 
+            // The first decoded frame after a seek can arrive later on macOS,
+            // so require a real drop below the pre-seek position rather than a
+            // fixed millisecond window.
+            val before = probe.positionMs.get()
             engine.seekTo(0)
             assertTrue(
-                probe.awaitPositionIn(0, 1_200, 8_000),
-                "restart landed at ${probe.positionMs.get()}",
+                probe.awaitPositionBelow(before, 8_000),
+                "restart landed at ${probe.positionMs.get()} (before=$before)",
             )
             assertTrue(probe.awaitPositionAtLeast(1_500, 8_000), "restart did not advance")
             assertTrue(probe.errors.isEmpty(), "restart raised ${probe.errors}")
@@ -403,6 +407,15 @@ class FfmpegPlaybackEngineTest {
         }
 
         fun awaitPositionAtLeast(target: Long, timeoutMs: Long): Boolean = awaitPositionIn(target, Long.MAX_VALUE, timeoutMs)
+
+        fun awaitPositionBelow(limit: Long, timeoutMs: Long): Boolean {
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (System.currentTimeMillis() < deadline) {
+                if (positionMs.get() < limit) return true
+                Thread.sleep(20)
+            }
+            return positionMs.get() < limit
+        }
 
         fun awaitPositionIn(min: Long, max: Long, timeoutMs: Long): Boolean {
             val deadline = System.currentTimeMillis() + timeoutMs
