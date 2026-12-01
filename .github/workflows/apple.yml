@@ -69,11 +69,6 @@ jobs:
           xcodebuild -version
           xcodegen --version
 
-      - name: Run desktop tests and common metadata compile
-        run: >-
-          ./gradlew :shared:desktopTest :shared:compileCommonMainKotlinMetadata
-          -PrevibeLiveTests=false --console=plain
-
       - name: Build unsigned DMG
         run: |
           set -euo pipefail
@@ -190,3 +185,8 @@ jobs:
           path: iosApp/build-ipa/Revibe-iOS.ipa
           if-no-files-found: error
           retention-days: 14
+
+      - name: Run desktop tests and common metadata compile
+        run: >-
+          ./gradlew :shared:desktopTest :shared:compileCommonMainKotlinMetadata
+          -PrevibeLiveTests=false --console=plain

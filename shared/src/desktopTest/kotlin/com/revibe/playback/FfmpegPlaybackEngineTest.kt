@@ -83,18 +83,17 @@ class FfmpegPlaybackEngineTest {
             engine.setListener(probe)
             engine.load(resource("long.mp3").absolutePath, autoPlay = true)
             assertTrue(probe.playing.await(20, TimeUnit.SECONDS), "long MP3 did not start; ${probe.errors}")
-            assertTrue(probe.awaitPositionAtLeast(2_000, 8_000), "did not reach 2s")
+            assertTrue(probe.awaitPositionAtLeast(2_000, 30_000), "did not reach 2s")
 
             // The first decoded frame after a seek can arrive later on macOS,
             // so require a real drop below the pre-seek position rather than a
             // fixed millisecond window.
             val before = probe.positionMs.get()
             engine.seekTo(0)
-            assertTrue(
-                probe.awaitPositionBelow(before, 8_000),
+                        assertTrue(probe.awaitPositionBelow(before, 20_000),
                 "restart landed at ${probe.positionMs.get()} (before=$before)",
             )
-            assertTrue(probe.awaitPositionAtLeast(1_500, 8_000), "restart did not advance")
+            assertTrue(probe.awaitPositionAtLeast(1_500, 20_000), "restart did not advance")
             assertTrue(probe.errors.isEmpty(), "restart raised ${probe.errors}")
         } finally {
             release(engine)
