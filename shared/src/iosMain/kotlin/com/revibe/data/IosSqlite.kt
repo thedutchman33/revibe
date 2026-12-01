@@ -3,7 +3,8 @@
 package com.revibe.data
 
 import kotlinx.cinterop.ByteVar
-import kotlinx.cinterop.CPointer
+import kotlinx.cinterop.COpaquePointer
+import kotlinx.cinterop.COpaquePointerVar
 import kotlinx.cinterop.CPointerVar
 import kotlinx.cinterop.MemScope
 import kotlinx.cinterop.alloc
@@ -17,7 +18,6 @@ import sqlite3.SQLITE_DONE
 import sqlite3.SQLITE_NULL
 import sqlite3.SQLITE_OK
 import sqlite3.SQLITE_ROW
-import sqlite3.sqlite3
 import sqlite3.sqlite3_bind_double
 import sqlite3.sqlite3_bind_int64
 import sqlite3.sqlite3_bind_null
@@ -37,7 +37,6 @@ import sqlite3.sqlite3_finalize
 import sqlite3.sqlite3_open
 import sqlite3.sqlite3_prepare_v2
 import sqlite3.sqlite3_step
-import sqlite3.sqlite3_stmt
 
 /**
  * Minimal SQLite3 wrapper used by the iOS store. Apple ships SQLite as a system
@@ -49,16 +48,17 @@ import sqlite3.sqlite3_stmt
  */
 internal class IosSqlite(path: String) {
 
-    private val handle: CPointer<sqlite3>
+    private val handle: COpaquePointer
 
     init {
         val opened = memScoped {
-            val out = alloc<CPointerVar<sqlite3>>()
-            val result = sqlite3_open(path, out.ptr)
+            val out = alloc<COpaquePointerVar>()
+            val result = sqlite3_open(path, out.ptr.reinterpret())
             val database = out.value
             if (result != SQLITE_OK || database == null) {
-                val message = database?.let { sqlite3_errmsg(it)?.toKString() } ?: "code $result"
-                if (database != null) sqlite3_close(database)
+                val message = database?.let { sqlite3_errmsg(it.reinterpret())?.toKString() }
+                    ?: "code $result"
+                if (database != null) sqlite3_close(database.reinterpret())
                 error("Could not open the Revibe database: $message")
             }
             database
@@ -71,13 +71,13 @@ internal class IosSqlite(path: String) {
     }
 
     fun close() {
-        sqlite3_close(handle)
+        sqlite3_close(handle.reinterpret())
     }
 
     fun exec(sql: String) {
-        val result = sqlite3_exec(handle, sql, null, null, null)
+        val result = sqlite3_exec(handle.reinterpret(), sql, null, null, null)
         if (result != SQLITE_OK) {
-            error("SQLite error $result (${sql.take(160)}): ${sqlite3_errmsg(handle)?.toKString()}")
+            error("SQLite error $result (${sql.take(160)}): ${sqlite3_errmsg(handle.reinterpret())?.toKString()}")
         }
     }
 
@@ -85,13 +85,16 @@ internal class IosSqlite(path: String) {
         val statement = prepare(sql)
         try {
             bind(statement, args)
-            val result = sqlite3_step(statement)
+            val result = sqlite3_step(statement.reinterpret())
             if (result != SQLITE_DONE && result != SQLITE_ROW) {
-                error("SQLite step error $result (${sql.take(160)}): ${sqlite3_errmsg(handle)?.toKString()}")
+                error(
+                    "SQLite step error $result (${sql.take(160)}): " +
+                        "${sqlite3_errmsg(handle.reinterpret())?.toKString()}",
+                )
             }
-            sqlite3_changes(handle)
+            sqlite3_changes(handle.reinterpret())
         } finally {
-            sqlite3_finalize(statement)
+            sqlite3_finalize(statement.reinterpret())
         }
     }
 
@@ -101,17 +104,18 @@ internal class IosSqlite(path: String) {
             bind(statement, args)
             val rows = mutableListOf<T>()
             while (true) {
-                when (val result = sqlite3_step(statement)) {
+                when (val result = sqlite3_step(statement.reinterpret())) {
                     SQLITE_ROW -> rows += map(Row(statement))
                     SQLITE_DONE -> break
                     else -> error(
-                        "SQLite step error $result (${sql.take(160)}): ${sqlite3_errmsg(handle)?.toKString()}",
+                        "SQLite step error $result (${sql.take(160)}): " +
+                            "${sqlite3_errmsg(handle.reinterpret())?.toKString()}",
                     )
                 }
             }
             rows
         } finally {
-            sqlite3_finalize(statement)
+            sqlite3_finalize(statement.reinterpret())
         }
     }
 
@@ -127,11 +131,14 @@ internal class IosSqlite(path: String) {
         }
     }
 
-    private fun MemScope.prepare(sql: String): CPointer<sqlite3_stmt> {
-        val out = alloc<CPointerVar<sqlite3_stmt>>()
-        val result = sqlite3_prepare_v2(handle, sql, -1, out.ptr, null)
+    private fun MemScope.prepare(sql: String): COpaquePointer {
+        val out = alloc<COpaquePointerVar>()
+        val result = sqlite3_prepare_v2(handle.reinterpret(), sql, -1, out.ptr.reinterpret(), null)
         if (result != SQLITE_OK) {
-            error("SQLite prepare error $result (${sql.take(160)}): ${sqlite3_errmsg(handle)?.toKString()}")
+            error(
+                "SQLite prepare error $result (${sql.take(160)}): " +
+                    "${sqlite3_errmsg(handle.reinterpret())?.toKString()}",
+            )
         }
         return out.value ?: error("SQLite returned no statement for ${sql.take(160)}")
     }
@@ -141,34 +148,34 @@ internal class IosSqlite(path: String) {
      * The statement is stepped inside that same block, so SQLITE_STATIC is safe
      * here and no transient destructor pointer is required.
      */
-    private fun MemScope.bind(statement: CPointer<sqlite3_stmt>, args: List<Any?>) {
+    private fun MemScope.bind(statement: COpaquePointer, args: List<Any?>) {
         args.forEachIndexed { index, value ->
             val position = index + 1
             when (value) {
-                null -> sqlite3_bind_null(statement, position)
+                null -> sqlite3_bind_null(statement.reinterpret(), position)
                 is String -> {
                     val text = value.cstr
-                    sqlite3_bind_text(statement, position, text.ptr, -1, null)
+                    sqlite3_bind_text(statement.reinterpret(), position, text.ptr, -1, null)
                 }
-                is Boolean -> sqlite3_bind_int64(statement, position, if (value) 1L else 0L)
-                is Int -> sqlite3_bind_int64(statement, position, value.toLong())
-                is Long -> sqlite3_bind_int64(statement, position, value)
-                is Float -> sqlite3_bind_double(statement, position, value.toDouble())
-                is Double -> sqlite3_bind_double(statement, position, value)
+                is Boolean -> sqlite3_bind_int64(statement.reinterpret(), position, if (value) 1L else 0L)
+                is Int -> sqlite3_bind_int64(statement.reinterpret(), position, value.toLong())
+                is Long -> sqlite3_bind_int64(statement.reinterpret(), position, value)
+                is Float -> sqlite3_bind_double(statement.reinterpret(), position, value.toDouble())
+                is Double -> sqlite3_bind_double(statement.reinterpret(), position, value)
                 else -> {
                     val text = value.toString().cstr
-                    sqlite3_bind_text(statement, position, text.ptr, -1, null)
+                    sqlite3_bind_text(statement.reinterpret(), position, text.ptr, -1, null)
                 }
             }
         }
     }
 
     /** One result row. Column lookups by name are cached per row. */
-    class Row internal constructor(private val statement: CPointer<sqlite3_stmt>) {
+    class Row internal constructor(private val statement: COpaquePointer) {
         private val names: Map<String, Int> by lazy {
             buildMap {
-                for (index in 0 until sqlite3_column_count(statement)) {
-                    val name = sqlite3_column_name(statement, index)?.toKString() ?: continue
+                for (index in 0 until sqlite3_column_count(statement.reinterpret())) {
+                    val name = sqlite3_column_name(statement.reinterpret(), index)?.toKString() ?: continue
                     put(name, index)
                 }
             }
@@ -178,16 +185,17 @@ internal class IosSqlite(path: String) {
 
         fun text(name: String): String? = text(index(name))
         fun text(index: Int): String? =
-            if (sqlite3_column_type(statement, index) == SQLITE_NULL) {
+            if (sqlite3_column_type(statement.reinterpret(), index) == SQLITE_NULL) {
                 null
             } else {
-                sqlite3_column_text(statement, index)?.reinterpret<ByteVar>()?.toKString()
+                sqlite3_column_text(statement.reinterpret(), index)?.reinterpret<ByteVar>()?.toKString()
             }
 
-        fun long(name: String): Long = sqlite3_column_int64(statement, index(name))
-        fun int(name: String): Int = sqlite3_column_int(statement, index(name))
-        fun double(name: String): Double = sqlite3_column_double(statement, index(name))
-        fun isNull(name: String): Boolean = sqlite3_column_type(statement, index(name)) == SQLITE_NULL
+        fun long(name: String): Long = sqlite3_column_int64(statement.reinterpret(), index(name))
+        fun int(name: String): Int = sqlite3_column_int(statement.reinterpret(), index(name))
+        fun double(name: String): Double = sqlite3_column_double(statement.reinterpret(), index(name))
+        fun isNull(name: String): Boolean =
+            sqlite3_column_type(statement.reinterpret(), index(name)) == SQLITE_NULL
         fun intOrNull(name: String): Int? = if (isNull(name)) null else int(name)
         fun longOrNull(name: String): Long? = if (isNull(name)) null else long(name)
     }
