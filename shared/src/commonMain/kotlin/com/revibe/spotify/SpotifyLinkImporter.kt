@@ -1,5 +1,6 @@
 package com.revibe.spotify
 
+import com.revibe.platform.currentTimeMillis
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -149,7 +150,7 @@ class SpotifyLinkImporter(private val http: HttpClient) {
             throw SpotifyException("Spotify $type not found (HTTP ${response.status.value})")
         }
         val script =
-            Regex("""<script id="__NEXT_DATA__"[^>]*>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
+            Regex("""<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)</script>""")
                 .find(html)
                 ?.groupValues
                 ?.get(1)
@@ -307,7 +308,7 @@ class SpotifyLinkImporter(private val http: HttpClient) {
 
     private suspend fun clientToken(): String? =
         tokenMutex.withLock {
-            val now = System.currentTimeMillis()
+            val now = currentTimeMillis()
             if (cachedClientToken != null && now < clientTokenExpiresAtMs) return cachedClientToken
             val payload =
                 buildJsonObject {

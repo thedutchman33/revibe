@@ -11,12 +11,12 @@ import kotlin.math.roundToLong
  */
 object TtmlParser {
     private val paragraph = Regex(
-        """<p\b([^>]*)>(.*?)</p>""",
-        setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
+        """<p\b([^>]*)>([\s\S]*?)</p>""",
+        RegexOption.IGNORE_CASE,
     )
     private val span = Regex(
-        """<span\b([^>]*)>(.*?)</span>""",
-        setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
+        """<span\b([^>]*)>([\s\S]*?)</span>""",
+        RegexOption.IGNORE_CASE,
     )
     private val beginAttr = Regex("""\bbegin\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     private val tag = Regex("""<[^>]+>""")

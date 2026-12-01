@@ -1,5 +1,6 @@
 package com.revibe.account
 
+import com.revibe.platform.currentTimeMillis
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,7 +22,7 @@ class AuthManager(
     private val recoveryRedirectUri: String? = null,
     /** Desktop can wait on its loopback listener; Android receives a deep link instead. */
     private val recoveryCallback: RecoveryCallbackSource? = null,
-    private val now: () -> Long = { System.currentTimeMillis() },
+    private val now: () -> Long = { currentTimeMillis() },
 ) {
     private val mutex = Mutex()
     private var session: StoredSession? = null

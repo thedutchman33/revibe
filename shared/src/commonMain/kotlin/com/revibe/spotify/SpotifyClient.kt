@@ -1,5 +1,6 @@
 package com.revibe.spotify
 
+import com.revibe.platform.currentTimeMillis
 import io.ktor.client.HttpClient
 import io.ktor.client.request.headers
 import io.ktor.client.request.post
@@ -7,8 +8,8 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HeaderValueParam
 import io.ktor.http.content.TextContent
-import io.ktor.http.withCharset
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -96,7 +97,7 @@ class SpotifyClient internal constructor(
                                 clientVersion = currentSession.clientVersion,
                                 clientId = currentSession.clientId,
                             ),
-                        clientTokenFetchedAtMs = System.currentTimeMillis(),
+                        clientTokenFetchedAtMs = currentTimeMillis(),
                     )
             }
         }
@@ -145,7 +146,11 @@ class SpotifyClient internal constructor(
                 setBody(
                     TextContent(
                         json.encodeToString(JsonObject.serializer(), body),
-                        ContentType.Application.Json.withCharset(Charsets.UTF_8),
+                        ContentType(
+                            "application",
+                            "json",
+                            listOf(HeaderValueParam("charset", "UTF-8")),
+                        ),
                     ),
                 )
             }

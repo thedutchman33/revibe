@@ -26,12 +26,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.MenuBar
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
@@ -56,6 +58,7 @@ import java.awt.Window
 import javax.imageio.ImageIO
 
 fun main() {
+    val isMac = System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)
     // Must be set before the first window is shown.
     WindowsAppIdentity.install()
     val graph = createDesktopGraph()
@@ -93,21 +96,23 @@ fun main() {
             title = "ReVibe",
             icon = painterResource("revibe.png"),
             state = windowState,
-            undecorated = true,
+            // macOS keeps the native traffic-light title bar and system menu.
+            undecorated = !isMac,
             onPreviewKeyEvent = keyHandler@{ event ->
                 if (event.type != KeyEventType.KeyDown) return@keyHandler false
+                val shortcut = if (isMac) event.isMetaPressed else event.isCtrlPressed
                 when {
-                    event.isCtrlPressed && event.key == Key.F -> { vm.openSearch(); true }
-                    event.isCtrlPressed && event.key == Key.Spacebar -> { vm.togglePlayPause(); true }
-                    event.isCtrlPressed && event.key == Key.DirectionRight -> { vm.nextTrack(); true }
-                    event.isCtrlPressed && event.key == Key.DirectionLeft -> { vm.previousTrack(); true }
-                    event.isCtrlPressed && event.key == Key.DirectionUp -> {
+                    shortcut && event.key == Key.F -> { vm.openSearch(); true }
+                    shortcut && event.key == Key.Spacebar -> { vm.togglePlayPause(); true }
+                    shortcut && event.key == Key.DirectionRight -> { vm.nextTrack(); true }
+                    shortcut && event.key == Key.DirectionLeft -> { vm.previousTrack(); true }
+                    shortcut && event.key == Key.DirectionUp -> {
                         vm.setVolume((vm.playerState.value.volume + 0.05f).coerceAtMost(1f)); true
                     }
-                    event.isCtrlPressed && event.key == Key.DirectionDown -> {
+                    shortcut && event.key == Key.DirectionDown -> {
                         vm.setVolume((vm.playerState.value.volume - 0.05f).coerceAtLeast(0f)); true
                     }
-                    event.isCtrlPressed && event.key == Key.L -> {
+                    shortcut && event.key == Key.L -> {
                         vm.playerState.value.current?.let(vm::toggleLike); true
                     }
                     event.key == Key.Escape && vm.nowPlayingExpanded -> {
@@ -117,6 +122,13 @@ fun main() {
                 }
             },
         ) {
+            if (isMac) {
+                MenuBar {
+                    Menu("Revibe") {
+                        Item("Close Window", onClick = closeApp)
+                    }
+                }
+            }
             // AWT window bounds are logical units here; the compositor applies DPI scale.
             LaunchedEffect(Unit) {
                 window.minimumSize = Dimension(1120, 720)
@@ -132,36 +144,40 @@ fun main() {
                 RevibeApp(
                     vm = vm,
                     topBar = {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .moveWindowOnDrag(window, enabled = !maximized),
-                        ) {
-                            TopBar(vm) {
-                                WindowControls(
-                                    maximized = maximized,
-                                    onMinimize = { windowState.isMinimized = true },
-                                    onToggleMaximize = {
-                                        if (maximized) {
-                                            restoreBounds?.let(window::setBounds)
-                                            maximized = false
-                                        } else {
-                                            restoreBounds = window.bounds
-                                            // Undecorated Maximized placement covers the taskbar on
-                                            // Windows; the work area stops above it instead.
-                                            window.setBounds(
-                                                GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds,
-                                            )
-                                            maximized = true
-                                        }
-                                    },
-                                    onClose = closeApp,
-                                )
+                        if (isMac) {
+                            TopBar(vm) {}
+                        } else {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .moveWindowOnDrag(window, enabled = !maximized),
+                            ) {
+                                TopBar(vm) {
+                                    WindowControls(
+                                        maximized = maximized,
+                                        onMinimize = { windowState.isMinimized = true },
+                                        onToggleMaximize = {
+                                            if (maximized) {
+                                                restoreBounds?.let(window::setBounds)
+                                                maximized = false
+                                            } else {
+                                                restoreBounds = window.bounds
+                                                // Undecorated Maximized placement covers the taskbar on
+                                                // Windows; the work area stops above it instead.
+                                                window.setBounds(
+                                                    GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds,
+                                                )
+                                                maximized = true
+                                            }
+                                        },
+                                        onClose = closeApp,
+                                    )
+                                }
                             }
                         }
                     },
                 )
-                if (!maximized) WindowResizeHandles(window)
+                if (!maximized && !isMac) WindowResizeHandles(window)
             }
         }
 

@@ -1,5 +1,6 @@
 package com.revibe.update
 
+import com.revibe.platform.currentTimeMillis
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -24,7 +25,7 @@ class UpdateService(
     private val installer: UpdateInstaller,
     private val stateStore: UpdateStateStore,
     private val scope: CoroutineScope,
-    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val clock: () -> Long = { currentTimeMillis() },
     private val startupDelayMs: Long = 10_000L,
     private val checkIntervalMs: Long = 6L * 60L * 60L * 1_000L,
     private val remindCooldownMs: Long = 24L * 60L * 60L * 1_000L,
@@ -292,9 +293,11 @@ class UpdateService(
             return true
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (error: LinkageError) {
+        } catch (error: Error) {
             // A packaged runtime missing java.net.http used to kill this coroutine
             // with NoClassDefFoundError and leave the UI on "Downloading 0%".
+            // LinkageError is JVM-only, so match it by name in common code.
+            if (!error.isLinkageFailure()) throw error
             _state.value = _state.value.copy(
                 phase = UpdatePhase.ERROR,
                 message = "The updater is missing a required runtime component. " +
@@ -450,6 +453,26 @@ class UpdateService(
             UpdatePhase.INSTALLING,
         )
     }
+}
+
+/**
+ * LinkageError is JVM-only, so common code identifies the missing-runtime
+ * linkage cases by class name. Other Errors are rethrown rather than hidden.
+ */
+private fun Error.isLinkageFailure(): Boolean = when (this::class.simpleName) {
+    "NoClassDefFoundError",
+    "ExceptionInInitializerError",
+    "UnsatisfiedLinkError",
+    "NoSuchMethodError",
+    "NoSuchFieldError",
+    "IncompatibleClassChangeError",
+    "AbstractMethodError",
+    "IllegalAccessError",
+    "VerifyError",
+    "ClassFormatError",
+    "UnsupportedClassVersionError",
+    -> true
+    else -> false
 }
 
 /** Returns the supported installer extension, or null for an unsafe or unsupported URL. */

@@ -1,5 +1,6 @@
 package com.revibe.imports
 
+import com.revibe.platform.currentTimeMillis
 import com.revibe.catalog.CatalogRepository
 import com.revibe.library.LibraryRepository
 import com.revibe.spotify.SpotifyImportTrack
@@ -161,7 +162,7 @@ class ImportRepository(
                 importId = importId,
                 sourcePlatform = SPOTIFY_SOURCE,
                 fingerprint = preview.sourceId,
-                importedAt = System.currentTimeMillis(),
+                importedAt = currentTimeMillis(),
                 summary = summary.toString(),
                 playlists = summary.playlistsCreated,
                 tracks = summary.tracksAdded,

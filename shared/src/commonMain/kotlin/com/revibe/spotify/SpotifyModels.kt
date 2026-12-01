@@ -4,6 +4,7 @@
  */
 package com.revibe.spotify
 
+import com.revibe.platform.currentTimeMillis
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -83,12 +84,12 @@ data class SpotifySession(
     val accessTokenValid: Boolean
         get() = accessToken != null &&
             (accessTokenExpiresAtMs == null ||
-                System.currentTimeMillis() < accessTokenExpiresAtMs - 60_000)
+                currentTimeMillis() < accessTokenExpiresAtMs - 60_000)
 
     val clientTokenValid: Boolean
         get() = clientToken != null &&
             (clientTokenFetchedAtMs == null ||
-                System.currentTimeMillis() - clientTokenFetchedAtMs < 13L * 24 * 3600_000)
+                currentTimeMillis() - clientTokenFetchedAtMs < 13L * 24 * 3600_000)
 }
 
 fun SpotifyBrowserSession.toSpotifySession(): SpotifySession =

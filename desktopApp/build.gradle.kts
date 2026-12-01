@@ -31,6 +31,7 @@ kotlin {
 // Metrolist. Build it with the .NET SDK and place it in the Compose app
 // resources directory so packaged builds can launch it.
 val windowsHost = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
+val macHost = System.getProperty("os.name").startsWith("Mac", ignoreCase = true)
 val wv2HelperPublishDir = layout.buildDirectory.dir("wv2-helper/publish")
 val spotifyHelperResourcesDir = layout.projectDirectory.dir("spotifyHelperResources")
 
@@ -87,7 +88,11 @@ compose.desktop {
         jvmArgs += listOf("-Dfile.encoding=UTF-8", "-Drevibe.version=$revibeVersion")
 
         nativeDistributions {
-            targetFormats(TargetFormat.Msi, TargetFormat.Exe)
+            if (macHost) {
+                targetFormats(TargetFormat.Dmg)
+            } else {
+                targetFormats(TargetFormat.Msi, TargetFormat.Exe)
+            }
             packageName = "Revibe"
             packageVersion = revibeVersion
             description = "ReVibe - Your music. Your vibe."
@@ -104,6 +109,11 @@ compose.desktop {
                 dirChooser = true
                 perUserInstall = true
                 upgradeUuid = "96abee54-a741-4118-b1cd-23080db60d33"
+            }
+            macOS {
+                iconFile.set(project.file("icons/revibe.icns"))
+                bundleID = "com.revibe.desktop"
+                dockName = "Revibe"
             }
         }
     }

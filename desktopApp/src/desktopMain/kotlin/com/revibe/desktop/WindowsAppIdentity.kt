@@ -21,6 +21,7 @@ internal object WindowsAppIdentity {
 
     fun applyIcon(image: Image?) {
         image ?: return
+        if (!System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)) return
         runCatching {
             val taskbar = Taskbar.getTaskbar()
             if (taskbar.isSupported(Taskbar.Feature.ICON_IMAGE)) taskbar.iconImage = image

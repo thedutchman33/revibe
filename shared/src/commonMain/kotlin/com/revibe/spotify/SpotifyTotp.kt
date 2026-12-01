@@ -4,6 +4,8 @@
  */
 package com.revibe.spotify
 
+import com.revibe.platform.currentTimeMillis
+
 /**
  * Spotify's web-player token endpoint expects a time-based code derived from a
  * fixed secret shipped in the web client. This mirrors that algorithm without
@@ -16,7 +18,7 @@ internal object SpotifyTotp {
 
     fun version(): Int = VERSION
 
-    fun code(nowEpochMillis: Long = System.currentTimeMillis()): String {
+    fun code(nowEpochMillis: Long = currentTimeMillis()): String {
         val bytes = SECRET.mapIndexed { index, character -> character.code xor (index % 33 + 9) }
         val raw = bytes.joinToString("").encodeToByteArray()
         val key = base32Decode(base32Encode(raw))

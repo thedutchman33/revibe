@@ -26,8 +26,23 @@ val revibeSupabaseAnonKey = providers.environmentVariable("REVIBE_SUPABASE_ANON_
 val javacvVersion = "1.5.14"
 val javacppVersion = "1.5.14"
 val ffmpegVersion = "8.1.2-$javacppVersion"
-// Revibe ships a Windows x64 installer; native FFmpeg/JNI jars match that target.
-val javacppPlatform = providers.gradleProperty("revibeJavacppPlatform").orElse("windows-x86_64").get()
+// Desktop FFmpeg/JNI jars must match the host that is packaging Revibe. The
+// release workflow can still override this with -PrevibeJavacppPlatform.
+val javacppPlatform = providers.gradleProperty("revibeJavacppPlatform").orElse(
+    run {
+        val os = System.getProperty("os.name").lowercase()
+        val arch = System.getProperty("os.arch").lowercase()
+        when {
+            os.contains("mac") -> if (arch == "aarch64" || arch == "arm64") {
+                "macosx-arm64"
+            } else {
+                "macosx-x86_64"
+            }
+            os.contains("win") -> "windows-x86_64"
+            else -> if (arch == "aarch64" || arch == "arm64") "linux-arm64" else "linux-x86_64"
+        }
+    },
+).get()
 val revibeLiveTests = providers.gradleProperty("revibeLiveTests")
     .orElse("true")
     .map(String::toBoolean)
@@ -76,6 +91,19 @@ kotlin {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_21) }
     }
 
+    // iOS shares the repositories, queue, auth and Compose UI in commonMain.
+    // Only storage, artwork, OAuth and audio output are supplied by iosMain.
+    listOf(
+        iosArm64(),
+        iosSimulatorArm64(),
+    ).forEach { iosTarget ->
+        iosTarget.binaries.framework {
+            baseName = "Shared"
+            isStatic = true
+        }
+    }
+    applyDefaultHierarchyTemplate()
+
     // Android reuses every repository, controller and UI-state class in
     // commonMain; only the platform actuals and persistence live in androidMain.
     android {
@@ -116,6 +144,12 @@ kotlin {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
             implementation(libs.ktor.client.mock)
+        }
+
+        val iosMain by getting {
+            dependencies {
+                implementation(libs.ktor.client.darwin)
+            }
         }
 
         val androidMain by getting {
@@ -164,7 +198,13 @@ kotlin {
     }
 }
 
+// Every Kotlin compile, including the common metadata task, reads the generated
+// build-info source. KotlinCompileCommon does not extend the JVM KotlinCompile
+// type, so it is named explicitly.
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    dependsOn(generateRevibeBuildInfo)
+}
+tasks.matching { it.name == "compileCommonMainKotlinMetadata" }.configureEach {
     dependsOn(generateRevibeBuildInfo)
 }
 

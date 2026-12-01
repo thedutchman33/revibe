@@ -1,5 +1,6 @@
 package com.revibe.sync
 
+import com.revibe.platform.currentTimeMillis
 import com.revibe.account.CloudConfig
 import com.revibe.account.StoredSession
 import com.revibe.model.MusicSourceId
@@ -50,7 +51,7 @@ class CloudSyncApi(
             device_id = deviceId,
             name = name.take(120),
             platform = platform.take(200),
-            last_seen_at = millisToIso(System.currentTimeMillis()),
+            last_seen_at = millisToIso(currentTimeMillis()),
         )
         val response = http.post(config.restUrl("/user_devices")) {
             cloud(session)
@@ -67,7 +68,7 @@ class CloudSyncApi(
             user_id = session.user.id,
             name = playlist.name.take(200).ifBlank { "Untitled playlist" },
             description = playlist.description,
-            created_at = millisToIso(playlist.createdAt.takeIf { it > 0 } ?: System.currentTimeMillis()),
+            created_at = millisToIso(playlist.createdAt.takeIf { it > 0 } ?: currentTimeMillis()),
             deleted_at = null,
             source_platform = sync.provenance?.sourcePlatform,
             source_import_id = sync.provenance?.sourceImportId,
@@ -87,7 +88,7 @@ class CloudSyncApi(
                 track_id = entry.track.id,
                 position = index + 1,
                 track = CloudTrack.from(entry.track),
-                added_at = millisToIso(entry.addedAt.takeIf { it > 0 } ?: System.currentTimeMillis()),
+                added_at = millisToIso(entry.addedAt.takeIf { it > 0 } ?: currentTimeMillis()),
                 source_platform = entry.sourcePlatform,
                 source_import_id = entry.sourceImportId,
                 imported_at = entry.importedAt?.let(::millisToIso),
@@ -118,7 +119,7 @@ class CloudSyncApi(
             user_id = session.user.id,
             track_id = sync.track.id,
             track = CloudTrack.from(sync.track),
-            added_at = millisToIso(sync.addedAt.takeIf { it > 0 } ?: System.currentTimeMillis()),
+            added_at = millisToIso(sync.addedAt.takeIf { it > 0 } ?: currentTimeMillis()),
             deleted_at = null,
             source_platform = sync.provenance?.sourcePlatform,
             source_import_id = sync.provenance?.sourceImportId,
@@ -140,7 +141,7 @@ class CloudSyncApi(
             name = sync.artist.name,
             image_url = sync.artist.imageUrl,
             genre = sync.artist.genre,
-            added_at = millisToIso(sync.addedAt.takeIf { it > 0 } ?: System.currentTimeMillis()),
+            added_at = millisToIso(sync.addedAt.takeIf { it > 0 } ?: currentTimeMillis()),
             deleted_at = null,
             source_platform = sync.provenance?.sourcePlatform,
             source_import_id = sync.provenance?.sourceImportId,
@@ -214,7 +215,7 @@ class CloudSyncApi(
             track_count = sync.album.trackCount,
             genre = sync.album.genre,
             artist_id = sync.album.artistId,
-            added_at = millisToIso(sync.addedAt.takeIf { it > 0 } ?: System.currentTimeMillis()),
+            added_at = millisToIso(sync.addedAt.takeIf { it > 0 } ?: currentTimeMillis()),
             deleted_at = null,
             source_platform = sync.provenance?.sourcePlatform,
             source_import_id = sync.provenance?.sourceImportId,

@@ -1,5 +1,6 @@
 package com.revibe.account
 
+import com.revibe.platform.currentTimeMillis
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
@@ -29,7 +30,7 @@ import kotlinx.serialization.json.jsonPrimitive
 class AuthApi(
     private val http: HttpClient,
     private val config: CloudConfig,
-    private val now: () -> Long = { System.currentTimeMillis() },
+    private val now: () -> Long = { currentTimeMillis() },
     private val clientInfo: String = "revibe-desktop",
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }

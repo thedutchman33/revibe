@@ -1,5 +1,6 @@
 package com.revibe.youtube
 
+import com.revibe.platform.currentTimeMillis
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.InnerTubeHttpException
 import com.metrolist.innertubex.bodyAsTextLimited
@@ -99,6 +100,11 @@ class YouTubeSourceException(
  */
 class YouTubeMusicSource(
     private val http: HttpClient,
+    /**
+     * iOS AVPlayer cannot decode raw WebM/Opus. When true, the resolver asks
+     * only for AAC/MP4 formats. Windows and Android keep the existing order.
+     */
+    private val preferAac: Boolean = false,
 ) : CatalogSource, AutoCloseable {
     override val id: MusicSourceId = MusicSourceId.YOUTUBE_MUSIC
     override val displayName: String = "Online catalog"
@@ -110,7 +116,7 @@ class YouTubeMusicSource(
     private val resolveMutex = Mutex()
     private var tube: InnerTube? = null
     private var extractor: InnerTubeExtractor? = null
-    private val streamCache = LinkedHashMap<String, CachedStream>(32, 0.75f, true)
+    private val streamCache = LinkedHashMap<String, CachedStream>()
     /** Shared extraction work: prefetch and a click must never duplicate a request. */
     private val inFlight = mutableMapOf<String, CompletableDeferred<YouTubeStream>>()
 
@@ -817,25 +823,36 @@ class YouTubeMusicSource(
         )
 
         data class Attempt(val label: String, val hints: ContentHints, val quality: AudioQuality)
-        val attempts = listOf(
-            Attempt("best-free", autoHints, AudioQuality.HIGH),
-            // Defensive fallbacks: a premium-only format must never be used.
-            // These only run when HIGH did not return one of the free itags.
-            Attempt("auto", autoHints, AudioQuality.AUTO),
-            Attempt("mp4", autoHints, AudioQuality.MP4),
-            Attempt("low", autoHints, AudioQuality.LOW),
-            Attempt("progressive", progressiveHints, AudioQuality.HIGH),
-        )
+        val attempts = if (preferAac) {
+            // AVPlayer can decode AAC but not Opus, so Opus-only results are
+            // rejected even when the extractor returns them first.
+            listOf(
+                Attempt("aac", autoHints, AudioQuality.MP4),
+                Attempt("aac-low", autoHints, AudioQuality.LOW),
+                Attempt("progressive-aac", progressiveHints, AudioQuality.HIGH),
+            )
+        } else {
+            listOf(
+                Attempt("best-free", autoHints, AudioQuality.HIGH),
+                // Defensive fallbacks: a premium-only format must never be used.
+                // These only run when HIGH did not return one of the free itags.
+                Attempt("auto", autoHints, AudioQuality.AUTO),
+                Attempt("mp4", autoHints, AudioQuality.MP4),
+                Attempt("low", autoHints, AudioQuality.LOW),
+                Attempt("progressive", progressiveHints, AudioQuality.HIGH),
+            )
+        }
 
         var incompatible: ExtractedStream? = null
         var lastFailure: StreamResolveException? = null
         for (attempt in attempts) {
             try {
                 val stream = extraction.extract(videoId, attempt.hints, audioQuality = attempt.quality) ?: continue
-                val accepted = if (attempt.label == "progressive") {
-                    isFreeAudioStream(stream) || isProgressiveAacCompatible(stream)
-                } else {
-                    isFreeAudioStream(stream)
+                val accepted = when {
+                    preferAac -> (isFreeAudioStream(stream) && stream.itag !in OPUS_ITAGS) ||
+                        isProgressiveAacCompatible(stream)
+                    attempt.label == "progressive" -> isFreeAudioStream(stream) || isProgressiveAacCompatible(stream)
+                    else -> isFreeAudioStream(stream)
                 }
                 if (accepted) {
                     logSelectedStream(track, attempt.label, stream)
@@ -929,17 +946,16 @@ class YouTubeMusicSource(
     }
 
     private suspend fun cachedStream(videoId: String): YouTubeStream? = cacheMutex.withLock {
-        val cached = streamCache[videoId]
+        val cached = streamCache.remove(videoId)
         if (cached == null) return@withLock null
-        if (System.currentTimeMillis() >= cached.validUntilMs) {
-            streamCache.remove(videoId)
-            return@withLock null
-        }
+        if (currentTimeMillis() >= cached.validUntilMs) return@withLock null
+        // Re-insert to retain the old access-ordered LinkedHashMap's LRU behavior.
+        streamCache[videoId] = cached
         cached.stream
     }
 
     private suspend fun rememberStream(videoId: String, stream: YouTubeStream) {
-        val now = System.currentTimeMillis()
+        val now = currentTimeMillis()
         val validUntil = stream.expiresAtEpochMs
             ?.minus(STREAM_EXPIRY_SAFETY_MS)
             ?: (now + DEFAULT_STREAM_TTL_MS)

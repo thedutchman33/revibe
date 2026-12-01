@@ -41,8 +41,13 @@ class DesktopMediaKeys(
 ) {
     private var installed = false
 
+    private val isWindows: Boolean
+        get() = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+
     fun install() {
-        if (installed) return
+        // The raw key codes below are Windows virtual-key codes. macOS gets its
+        // media keys from the native Now Playing integration in a later pass.
+        if (installed || !isWindows) return
         runCatching {
             Logger.getLogger("org.jnativehook").level = Level.WARNING
             GlobalScreen.registerNativeHook()

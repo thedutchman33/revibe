@@ -6,6 +6,7 @@ import com.revibe.account.CloudConfig
 import com.revibe.account.CloudEnvironment
 import com.revibe.account.DesktopOAuthLauncher
 import com.revibe.account.DpapiAuthSessionStore
+import com.revibe.account.MacKeychainAuthSessionStore
 import com.revibe.catalog.CatalogRepository
 import com.revibe.catalog.MusicSourceManager
 import com.revibe.catalog.WikipediaArtistKnowledge
@@ -71,6 +72,9 @@ import java.net.ProxySelector
  * rewrite of business logic.
  */
 fun createDesktopGraph(): AppGraph {
+    val osName = System.getProperty("os.name").orEmpty()
+    val isWindows = osName.startsWith("Windows", ignoreCase = true)
+    val isMac = osName.startsWith("Mac", ignoreCase = true)
     val homeDir = File(
         System.getenv("REVIBE_HOME")?.takeIf { it.isNotBlank() }
             ?: (System.getProperty("user.home") + File.separator + ".revibe"),
@@ -98,7 +102,9 @@ fun createDesktopGraph(): AppGraph {
             socketTimeoutMillis = 25_000
         }
         defaultRequest {
-            header("User-Agent", "Revibe/0.1 (Windows desktop; https://github.com/revibe)")
+            // Keep the released Windows string byte-for-byte; only Apple hosts
+            // get a different descriptor.
+            header("User-Agent", "Revibe/0.1 (${if (isWindows) "Windows" else osName} desktop; https://github.com/revibe)")
             header("Accept-Language", "en")
         }
     }
@@ -121,7 +127,9 @@ fun createDesktopGraph(): AppGraph {
             socketTimeoutMillis = 25_000
         }
         defaultRequest {
-            header("User-Agent", "Revibe/0.1 (Windows desktop; https://github.com/revibe)")
+            // Keep the released Windows string byte-for-byte; only Apple hosts
+            // get a different descriptor.
+            header("User-Agent", "Revibe/0.1 (${if (isWindows) "Windows" else osName} desktop; https://github.com/revibe)")
             header("Accept-Language", "en")
         }
         if (updateProxy != null) {
@@ -204,7 +212,7 @@ fun createDesktopGraph(): AppGraph {
     val local = DesktopLocalLibrary(store, io, artCache)
 
     val platformName = buildString {
-        append(System.getProperty("os.name"))
+        append(osName)
         append(" · JVM ")
         append(System.getProperty("java.version"))
         append(" · Audio ")
@@ -223,12 +231,28 @@ fun createDesktopGraph(): AppGraph {
     val auth = AuthManager(
         config = cloudConfig,
         api = AuthApi(http, cloudConfig),
-        sessionStore = DpapiAuthSessionStore(File(homeDir, "account.session")),
+        sessionStore = if (isWindows) {
+            DpapiAuthSessionStore(File(homeDir, "account.session"))
+        } else {
+            // macOS stores the same session JSON in the login Keychain; no
+            // reusable credential file is written beside the database.
+            MacKeychainAuthSessionStore()
+        },
         oauth = oauthLauncher,
         recoveryRedirectUri = DesktopOAuthLauncher.RECOVERY_REDIRECT_URI,
         recoveryCallback = oauthLauncher,
     )
-    val deviceName = System.getenv("COMPUTERNAME")?.takeIf { it.isNotBlank() }?.let { "$it · Windows" } ?: "Windows desktop"
+    val deviceName = when {
+        isWindows -> System.getenv("COMPUTERNAME")
+            ?.takeIf { it.isNotBlank() }
+            ?.let { "$it · Windows" }
+            ?: "Windows desktop"
+        isMac -> System.getenv("HOSTNAME")
+            ?.takeIf { it.isNotBlank() }
+            ?.let { "$it · macOS" }
+            ?: "macOS desktop"
+        else -> "Desktop"
+    }
     val sync = SyncEngine(
         api = CloudSyncApi(http, cloudConfig, clientInfo = "revibe-desktop"),
         auth = auth,
@@ -285,7 +309,9 @@ fun createDesktopGraph(): AppGraph {
         imports = imports,
         spotify = spotify,
         spotifyLink = spotifyLink,
-        spotifyBrowserLogin = WindowsSpotifyBrowserLogin(),
+        // The bundled WebView2 helper is Windows-only. Link imports remain
+        // available on macOS without claiming a sign-in path that cannot run.
+        spotifyBrowserLogin = if (isWindows) WindowsSpotifyBrowserLogin() else null,
         io = io,
         appScope = appScope,
         platformName = platformName,

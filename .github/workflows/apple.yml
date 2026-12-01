@@ -1,0 +1,235 @@
+name: Apple builds
+
+# Completely independent of release.yml (Windows/Android). Only manual starts
+# or pushes of the Apple migration branch can spend macOS minutes.
+#
+# Note: workflow_dispatch appears in the Actions UI once this file exists on the
+# default branch. Until then, a push to feature/macos-ios-migration starts the
+# same workflow automatically.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Artifact version (also used for the DMG name)"
+        required: false
+        default: "1.0.0"
+  push:
+    branches:
+      - feature/macos-ios-migration
+    paths:
+      - "shared/**"
+      - "desktopApp/**"
+      - "iosApp/**"
+      - "gradle/**"
+      - "gradle.properties"
+      - "settings.gradle.kts"
+      - "build.gradle.kts"
+      - ".github/workflows/apple.yml"
+
+permissions:
+  contents: read
+
+# Standard GitHub-hosted Apple Silicon runners only. No larger runner, no
+# self-hosted/Blacksmith runner, so the public-repository free tier applies.
+concurrency:
+  group: revibe-apple-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REVIBE_VERSION: ${{ inputs.version || '1.0.0' }}
+  # Optional: when the repository secrets exist, packaged builds ship with
+  # cloud auth enabled. When absent the build still succeeds in local mode.
+  REVIBE_SUPABASE_URL: ${{ secrets.REVIBE_SUPABASE_URL }}
+  REVIBE_SUPABASE_ANON_KEY: ${{ secrets.REVIBE_SUPABASE_ANON_KEY }}
+
+jobs:
+  macos-dmg:
+    name: macOS DMG (Apple Silicon)
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Run desktop tests and common metadata compile
+        run: >-
+          ./gradlew :shared:desktopTest :shared:compileCommonMainKotlinMetadata
+          -PrevibeLiveTests=false --console=plain
+
+      - name: Build unsigned DMG
+        run: |
+          set -euo pipefail
+          # Compose's appResourcesRootDir is gitignored and normally populated by
+          # the Windows-only WebView2 helper. An empty root is valid on macOS.
+          mkdir -p desktopApp/spotifyHelperResources
+          ./gradlew :desktopApp:packageDmg -PrevibeVersion="$REVIBE_VERSION" --console=plain
+
+      - name: Verify app bundle and stage Revibe-macOS.dmg
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="desktopApp/build/compose/binaries/main/app/Revibe.app"
+          if [ ! -d "$app" ]; then
+            app="$(find desktopApp/build/compose/binaries -type d -name 'Revibe.app' -print | sed -n '1p')"
+          fi
+          test -d "$app"
+          test -x "$app/Contents/MacOS/Revibe"
+          icons="$(find "$app/Contents/Resources" -type f -name '*.icns' -print | sed -n '1p')"
+          test -n "$icons"
+          dmg="$(find desktopApp/build/compose/binaries -type f -name '*.dmg' -print | sed -n '1p')"
+          test -f "$dmg"
+          mkdir -p desktopApp/build/artifacts
+          cp "$dmg" desktopApp/build/artifacts/Revibe-macOS.dmg
+          test -f desktopApp/build/artifacts/Revibe-macOS.dmg
+          file "$app/Contents/MacOS/Revibe"
+          ls -lh desktopApp/build/artifacts/Revibe-macOS.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: revibe-macos-dmg
+          path: desktopApp/build/artifacts/Revibe-macOS.dmg
+          if-no-files-found: error
+          retention-days: 14
+
+  ios-framework:
+    name: iOS simulator framework
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Compile shared iOS framework
+        run: ./gradlew :shared:linkDebugFrameworkIosSimulatorArm64 --console=plain
+
+      - name: Verify framework
+        shell: bash
+        run: |
+          set -euo pipefail
+          framework="shared/build/bin/iosSimulatorArm64/debugFramework/Shared.framework"
+          test -d "$framework"
+          test -f "$framework/Shared"
+          lipo -info "$framework/Shared"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: revibe-ios-simulator-framework
+          path: shared/build/bin/iosSimulatorArm64/debugFramework/Shared.framework
+          if-no-files-found: error
+          retention-days: 14
+
+  ios-app:
+    name: iOS app and unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          xcodegen --version
+
+      - name: Generate Xcode project
+        working-directory: iosApp
+        run: xcodegen generate
+
+      - name: Build for the iOS Simulator
+        working-directory: iosApp
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project Revibe.xcodeproj \
+            -scheme Revibe \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package simulator app
+        working-directory: iosApp
+        run: |
+          set -euo pipefail
+          app="build/Build/Products/Debug-iphonesimulator/Revibe.app"
+          test -d "$app"
+          test -f "$app/Revibe"
+          mkdir -p build/artifacts
+          ditto -c -k --sequesterRsrc --keepParent "$app" build/artifacts/Revibe-iOS-Simulator.zip
+          ls -lh build/artifacts/Revibe-iOS-Simulator.zip
+
+      - name: Build unsigned device app and export Revibe-iOS.ipa
+        working-directory: iosApp
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project Revibe.xcodeproj \
+            -scheme Revibe \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build-device \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+          app="build-device/Build/Products/Release-iphoneos/Revibe.app"
+          test -d "$app"
+          test -f "$app/Revibe"
+          rm -rf build-ipa
+          mkdir -p build-ipa/Payload
+          cp -R "$app" build-ipa/Payload/Revibe.app
+          (cd build-ipa && zip -qry Revibe-iOS.ipa Payload)
+          test -f build-ipa/Revibe-iOS.ipa
+          unzip -l build-ipa/Revibe-iOS.ipa > /tmp/ipa-contents.txt
+          sed -n '1,20p' /tmp/ipa-contents.txt
+          ls -lh build-ipa/Revibe-iOS.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: revibe-ios-simulator-app
+          path: iosApp/build/artifacts/Revibe-iOS-Simulator.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: revibe-ios-ipa
+          path: iosApp/build-ipa/Revibe-iOS.ipa
+          if-no-files-found: error
+          retention-days: 14

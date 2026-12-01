@@ -1,5 +1,6 @@
 package com.revibe.ui
 
+import com.revibe.platform.currentTimeMillis
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -780,7 +781,7 @@ class AppViewModel(private val graph: AppGraph) {
                         shelf.copy(items = shelf.items.take(10))
                     },
                     india = indiaHits?.copy(items = indiaHits?.items.orEmpty().take(10)),
-                    savedAt = System.currentTimeMillis(),
+                    savedAt = currentTimeMillis(),
                 )
                 withContext(graph.io) {
                     runCatching {

@@ -1,5 +1,6 @@
 package com.revibe.personalization
 
+import com.revibe.platform.currentTimeMillis
 import com.revibe.catalog.ArtistRecommendationSeed
 import com.revibe.catalog.CatalogRepository
 import com.revibe.library.RecommendationCacheRow
@@ -29,7 +30,7 @@ import kotlinx.coroutines.sync.withPermit
 class MadeForYouService(
     private val catalog: CatalogRepository,
     private val cacheStore: RecommendationCacheStore,
-    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val clock: () -> Long = { currentTimeMillis() },
 ) {
     private val mutex = Mutex()
 
@@ -325,8 +326,14 @@ class MadeForYouService(
 
     private fun buildAffinity(activity: UserActivitySnapshot): Map<String, Int> {
         val affinity = mutableMapOf<String, Int>()
-        activity.topArtists.forEach { affinity.merge(normalizeArtist(it.artist), it.plays, ::maxOf) }
-        activity.topAlbums.forEach { affinity.merge(normalizeArtist(it.artist), it.plays, ::maxOf) }
+        activity.topArtists.forEach {
+            val artist = normalizeArtist(it.artist)
+            affinity[artist] = maxOf(affinity[artist] ?: 0, it.plays)
+        }
+        activity.topAlbums.forEach {
+            val artist = normalizeArtist(it.artist)
+            affinity[artist] = maxOf(affinity[artist] ?: 0, it.plays)
+        }
         return affinity
     }
 
