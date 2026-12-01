@@ -33,7 +33,7 @@ permissions:
 # self-hosted/Blacksmith runner, so the public-repository free tier applies.
 concurrency:
   group: revibe-apple-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   REVIBE_VERSION: ${{ inputs.version || '1.0.0' }}
