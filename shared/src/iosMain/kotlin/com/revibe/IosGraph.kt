@@ -61,7 +61,7 @@ import platform.UIKit.UIDevice
 /** Builds the single iOS dependency graph from the same repositories as desktop. */
 fun createIosGraph(): AppGraph {
     val homeDir = applicationSupportDirectory()
-    val io = Dispatchers.IO
+    val io = Dispatchers.Default
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val http = HttpClient(Darwin) {

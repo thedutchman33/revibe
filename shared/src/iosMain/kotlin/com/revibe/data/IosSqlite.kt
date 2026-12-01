@@ -12,31 +12,31 @@ import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.toKString
-import platform.sqlite3.SQLITE_DONE
-import platform.sqlite3.SQLITE_NULL
-import platform.sqlite3.SQLITE_OK
-import platform.sqlite3.SQLITE_ROW
-import platform.sqlite3.sqlite3
-import platform.sqlite3.sqlite3_bind_double
-import platform.sqlite3.sqlite3_bind_int64
-import platform.sqlite3.sqlite3_bind_null
-import platform.sqlite3.sqlite3_bind_text
-import platform.sqlite3.sqlite3_changes
-import platform.sqlite3.sqlite3_close
-import platform.sqlite3.sqlite3_column_count
-import platform.sqlite3.sqlite3_column_double
-import platform.sqlite3.sqlite3_column_int
-import platform.sqlite3.sqlite3_column_int64
-import platform.sqlite3.sqlite3_column_name
-import platform.sqlite3.sqlite3_column_text
-import platform.sqlite3.sqlite3_column_type
-import platform.sqlite3.sqlite3_errmsg
-import platform.sqlite3.sqlite3_exec
-import platform.sqlite3.sqlite3_finalize
-import platform.sqlite3.sqlite3_open
-import platform.sqlite3.sqlite3_prepare_v2
-import platform.sqlite3.sqlite3_step
-import platform.sqlite3.sqlite3_stmt
+import sqlite3.SQLITE_DONE
+import sqlite3.SQLITE_NULL
+import sqlite3.SQLITE_OK
+import sqlite3.SQLITE_ROW
+import sqlite3.sqlite3
+import sqlite3.sqlite3_bind_double
+import sqlite3.sqlite3_bind_int64
+import sqlite3.sqlite3_bind_null
+import sqlite3.sqlite3_bind_text
+import sqlite3.sqlite3_changes
+import sqlite3.sqlite3_close
+import sqlite3.sqlite3_column_count
+import sqlite3.sqlite3_column_double
+import sqlite3.sqlite3_column_int
+import sqlite3.sqlite3_column_int64
+import sqlite3.sqlite3_column_name
+import sqlite3.sqlite3_column_text
+import sqlite3.sqlite3_column_type
+import sqlite3.sqlite3_errmsg
+import sqlite3.sqlite3_exec
+import sqlite3.sqlite3_finalize
+import sqlite3.sqlite3_open
+import sqlite3.sqlite3_prepare_v2
+import sqlite3.sqlite3_step
+import sqlite3.sqlite3_stmt
 
 /**
  * Minimal SQLite3 wrapper used by the iOS store. Apple ships SQLite as a system
@@ -44,7 +44,7 @@ import platform.sqlite3.sqlite3_stmt
  * keeps the released platforms untouched.
  *
  * Every call is synchronous; [IosLibraryStore] serialises access with a mutex
- * and runs it on [kotlinx.coroutines.Dispatchers.IO].
+ * and runs it on [kotlinx.coroutines.Dispatchers.Default].
  */
 internal class IosSqlite(path: String) {
 

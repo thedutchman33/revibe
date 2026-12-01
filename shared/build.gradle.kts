@@ -101,6 +101,11 @@ kotlin {
             baseName = "Shared"
             isStatic = true
         }
+        // Apple's SQLite is a system library; this cinterop avoids adding a
+        // driver dependency to the released Android and desktop builds.
+        iosTarget.compilations.getByName("main").cinterops.create("sqlite3") {
+            defFile(project.file("src/nativeInterop/cinterop/sqlite3.def"))
+        }
     }
     applyDefaultHierarchyTemplate()
 
@@ -205,6 +210,9 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
     dependsOn(generateRevibeBuildInfo)
 }
 tasks.matching { it.name == "compileCommonMainKotlinMetadata" }.configureEach {
+    dependsOn(generateRevibeBuildInfo)
+}
+tasks.matching { it.name.startsWith("compileKotlinIos") }.configureEach {
     dependsOn(generateRevibeBuildInfo)
 }
 

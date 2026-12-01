@@ -12,7 +12,6 @@ import platform.UIKit.UIApplication
  * it to the sign-in that is waiting for it. Only one sign-in can be in flight.
  */
 object IosOAuthBridge {
-    @Volatile
     private var pending: CompletableDeferred<String>? = null
 
     suspend fun await(timeoutMillis: Long): String? {

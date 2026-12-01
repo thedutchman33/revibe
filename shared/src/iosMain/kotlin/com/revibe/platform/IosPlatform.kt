@@ -23,7 +23,7 @@ class IosDataReset(
     private val store: IosLibraryStore,
 ) : AppDataReset {
 
-    override suspend fun clearLocalData() = withContext(Dispatchers.IO) {
+    override suspend fun clearLocalData() = withContext(Dispatchers.Default) {
         store.close()
         val manager = NSFileManager.defaultManager
         val targets = listOf(

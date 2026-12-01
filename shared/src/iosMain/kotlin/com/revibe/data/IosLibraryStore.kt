@@ -63,7 +63,7 @@ class IosLibraryStore(path: String) : LibraryStore, SyncStore, ImportStore {
         createSchema()
     }
 
-    private suspend fun <T> withDb(block: () -> T): T = withContext(Dispatchers.IO) {
+    private suspend fun <T> withDb(block: () -> T): T = withContext(Dispatchers.Default) {
         mutex.withLock { block() }
     }
 
@@ -1338,7 +1338,7 @@ class IosLibraryStore(path: String) : LibraryStore, SyncStore, ImportStore {
                 ) { it.text("local_id").orEmpty() to it.long("imported_at") }.forEach { (id, at) -> legacyTimes[id] = at }
                 db.query("SELECT $key AS key FROM $table WHERE source_import_id = ?", listOf(importId)) {
                     it.text("key")
-                }.filterNotNull().forEach { legacyTimes.putIfAbsent(it, 0L) }
+                }.filterNotNull().forEach { if (!legacyTimes.containsKey(it)) legacyTimes[it] = 0L }
                 var removed = 0
                 legacyTimes.forEach { (id, recordTime) ->
                     val deleted = if (recordTime > 0) {
@@ -2097,7 +2097,7 @@ private fun newUuid(): String = NSUUID().UUIDString.lowercase()
 private fun stableUuid(value: String): String {
     val bytes = value.encodeToByteArray()
     val parts = LongArray(4) { seed ->
-        var hash = -0x340d631b7bdddcdbL xor (seed.toLong() * 0x9e3779b97f4a7c15L)
+        var hash = -0x340d631b7bdddcdbL xor (seed.toLong() * 0x9e3779b97f4a7c15UL.toLong())
         bytes.forEach { byte ->
             hash = (hash xor (byte.toLong() and 0xff)) * 0x100000001b3L
         }

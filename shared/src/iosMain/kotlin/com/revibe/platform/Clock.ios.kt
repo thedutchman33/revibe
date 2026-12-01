@@ -7,7 +7,6 @@ import platform.Foundation.NSISO8601DateFormatWithFractionalSeconds
 import platform.Foundation.NSISO8601DateFormatWithInternetDateTime
 import platform.Foundation.NSISO8601DateFormatter
 import platform.Foundation.NSLocale
-import platform.Foundation.NSTimeZone
 import platform.Foundation.date
 import platform.Foundation.dateWithTimeIntervalSince1970
 import platform.Foundation.timeIntervalSince1970
@@ -37,7 +36,6 @@ actual fun isoToMillis(value: String): Long? {
 
     val fallback = NSDateFormatter().apply {
         locale = NSLocale(localeIdentifier = "en_US_POSIX")
-        timeZone = NSTimeZone.timeZoneForSecondsFromGMT(0)
     }
     for (pattern in listOf(
         "yyyy-MM-dd'T'HH:mm:ss.SSSSSSXXXXX",
@@ -54,10 +52,10 @@ actual fun isoToMillis(value: String): Long? {
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun millisToIso(value: Long): String {
-    val formatter = NSDateFormatter().apply {
-        locale = NSLocale(localeIdentifier = "en_US_POSIX")
-        timeZone = NSTimeZone.timeZoneForSecondsFromGMT(0)
-        dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
+    // NSISO8601DateFormatter defaults to GMT and emits millisecond precision.
+    val formatter = NSISO8601DateFormatter().apply {
+        formatOptions = NSISO8601DateFormatWithInternetDateTime or
+            NSISO8601DateFormatWithFractionalSeconds
     }
     return formatter.stringFromDate(NSDate.dateWithTimeIntervalSince1970(value / 1_000.0))
 }

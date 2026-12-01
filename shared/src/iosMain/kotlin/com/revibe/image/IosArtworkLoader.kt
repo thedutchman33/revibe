@@ -23,11 +23,9 @@ import platform.Foundation.NSCachesDirectory
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.create
 import platform.Foundation.writeToFile
-import kotlinx.cinterop.ByteVar
-import kotlinx.cinterop.CPointer
-import kotlinx.cinterop.allocArray
-import kotlinx.cinterop.memScoped
-import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
+import platform.posix.memcpy
 
 /**
  * Artwork loader for iOS. Decoding and palette extraction use Skia, which
@@ -167,15 +165,18 @@ class IosArtworkLoader(
     }
 }
 
-private fun ByteArray.toNSData(): NSData = memScoped {
-    val buffer = allocArray<ByteVar>(size.coerceAtLeast(1))
-    for (index in indices) buffer[index] = this@toNSData[index]
-    NSData.create(bytes = buffer, length = size.toULong())
+private fun ByteArray.toNSData(): NSData {
+    if (isEmpty()) return NSData.create(bytes = null, length = 0u)
+    return usePinned { pinned ->
+        NSData.create(bytes = pinned.addressOf(0), length = size.toULong())
+    }
 }
 
 private fun NSData.toByteArray(): ByteArray? {
     val count = length.toInt()
     if (count <= 0) return ByteArray(0)
-    val pointer: CPointer<ByteVar> = bytes?.reinterpret() ?: return null
-    return ByteArray(count) { index -> pointer[index] }
+    val source = bytes ?: return null
+    val output = ByteArray(count)
+    output.usePinned { pinned -> memcpy(pinned.addressOf(0), source, count.toULong()) }
+    return output
 }
