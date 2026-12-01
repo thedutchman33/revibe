@@ -132,7 +132,6 @@ jobs:
             -configuration Debug \
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
-            -arch arm64 \
             ARCHS=arm64 \
             ONLY_ACTIVE_ARCH=YES \
             -derivedDataPath build \
@@ -168,7 +167,6 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
-            -arch arm64 \
             ARCHS=arm64 \
             -derivedDataPath build-device \
             CODE_SIGNING_ALLOWED=NO \
