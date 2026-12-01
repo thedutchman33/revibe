@@ -212,8 +212,8 @@ class IosPlaybackEngine : PlaybackEngine {
         }
         endObserver = NSNotificationCenter.defaultCenter.addObserverForName(
             AVPlayerItemDidPlayToEndTimeNotification,
-            object = currentItem,
-            queue = NSOperationQueue.mainQueue,
+            currentItem,
+            NSOperationQueue.mainQueue,
         ) {
             if (released) return@addObserverForName
             stopped = true
@@ -250,8 +250,8 @@ class IosPlaybackEngine : PlaybackEngine {
     private fun observeAudioSession() {
         interruptionObserver = NSNotificationCenter.defaultCenter.addObserverForName(
             AVAudioSessionInterruptionNotification,
-            object = null,
-            queue = NSOperationQueue.mainQueue,
+            null,
+            NSOperationQueue.mainQueue,
         ) { notification ->
             val info = notification?.userInfo
             when ((info?.get(AVAudioSessionInterruptionTypeKey) as? NSNumber)?.unsignedLongValue) {
@@ -273,8 +273,8 @@ class IosPlaybackEngine : PlaybackEngine {
         }
         routeObserver = NSNotificationCenter.defaultCenter.addObserverForName(
             AVAudioSessionRouteChangeNotification,
-            object = null,
-            queue = NSOperationQueue.mainQueue,
+            null,
+            NSOperationQueue.mainQueue,
         ) { notification ->
             val reason = (notification?.userInfo?.get(AVAudioSessionRouteChangeReasonKey) as? NSNumber)?.unsignedLongValue
             if (reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable) {

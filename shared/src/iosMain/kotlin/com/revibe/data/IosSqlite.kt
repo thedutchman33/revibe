@@ -12,6 +12,7 @@ import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.toKString
+import kotlinx.cinterop.value
 import sqlite3.SQLITE_DONE
 import sqlite3.SQLITE_NULL
 import sqlite3.SQLITE_OK
