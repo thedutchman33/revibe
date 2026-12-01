@@ -43,10 +43,10 @@ env:
   REVIBE_SUPABASE_ANON_KEY: ${{ secrets.REVIBE_SUPABASE_ANON_KEY }}
 
 jobs:
-  macos-dmg:
-    name: macOS DMG (Apple Silicon)
-    runs-on: macos-15
-    timeout-minutes: 60
+  apple-artifacts:
+    name: macOS DMG and iOS app
+    runs-on: macos-14
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -60,6 +60,14 @@ jobs:
 
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          xcodegen --version
 
       - name: Run desktop tests and common metadata compile
         run: >-
@@ -100,32 +108,6 @@ jobs:
           path: desktopApp/build/artifacts/Revibe-macOS.dmg
           if-no-files-found: error
           retention-days: 14
-
-  ios-app:
-    name: iOS app and unsigned IPA
-    runs-on: macos-15
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-          cache: gradle
-
-      - uses: gradle/actions/setup-gradle@v4
-
-      - name: Make Gradle wrapper executable
-        run: chmod +x gradlew
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Show toolchain
-        run: |
-          xcodebuild -version
-          xcodegen --version
 
       - name: Link shared iOS framework
         shell: bash
@@ -169,6 +151,13 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent "$app" build/artifacts/Revibe-iOS-Simulator.zip
           ls -lh build/artifacts/Revibe-iOS-Simulator.zip
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: revibe-ios-simulator-app
+          path: iosApp/build/artifacts/Revibe-iOS-Simulator.zip
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Build unsigned device app and export Revibe-iOS.ipa
         working-directory: iosApp
         run: |
@@ -196,13 +185,6 @@ jobs:
           unzip -l build-ipa/Revibe-iOS.ipa > /tmp/ipa-contents.txt
           sed -n '1,20p' /tmp/ipa-contents.txt
           ls -lh build-ipa/Revibe-iOS.ipa
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: revibe-ios-simulator-app
-          path: iosApp/build/artifacts/Revibe-iOS-Simulator.zip
-          if-no-files-found: error
-          retention-days: 14
 
       - uses: actions/upload-artifact@v4
         with:
