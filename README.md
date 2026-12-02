@@ -78,10 +78,10 @@
       <p><b>Your playlists already have a home.</b> Paste a public Spotify link and import it without signing in. Sign in to pull playlists and liked songs straight from your Spotify library.</p>
       <p>Already exported with TuneMyMusic? Drop in a CSV, TXT, M3U or XSPF file instead.</p>
       <p>Every track is matched against the YouTube Music catalog. Confident matches import automatically; uncertain ones wait for your review, so the wrong song never slips into your library.</p>
-      <sub>Spotify import is metadata-only. Revibe never uses Spotify for audio or device control.</sub>
+      <sub>Spotify import is metadata-only. Connecting your account never routes audio or controls a Spotify device.</sub>
     </td>
     <td width="42%" align="center" valign="middle">
-      <img src="docs/readme/import.png" alt="Importing a playlist from TuneMyMusic, CSV, M3U or XSPF on Android" width="92%">
+      <img src="docs/readme/import.png" alt="Connecting Spotify and importing a playlist on Android" width="92%">
     </td>
   </tr>
 </table>
