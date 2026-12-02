@@ -4,7 +4,7 @@ import com.revibe.model.Album
 import com.revibe.model.Artist
 import com.revibe.model.Track
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.runBlocking
@@ -17,7 +17,7 @@ import kotlinx.serialization.json.Json
  */
 object YouTubeTestHarness {
     val http: HttpClient by lazy {
-        HttpClient(CIO) {
+        HttpClient(OkHttp) {
             expectSuccess = false
             install(ContentNegotiation) {
                 json(Json { ignoreUnknownKeys = true; isLenient = true })

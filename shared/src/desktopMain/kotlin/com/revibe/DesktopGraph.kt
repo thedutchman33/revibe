@@ -52,6 +52,7 @@ import com.revibe.youtube.YouTubeMusicSource
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.ProxyConfig
 import io.ktor.client.engine.cio.CIO
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
@@ -144,8 +145,9 @@ fun createDesktopGraph(): AppGraph {
     runBlocking { runCatching { settings.load() } }
 
     // InnerTubeX manages its own YouTube headers and visitor data, so it gets a
-    // separate client from the lyrics/biography traffic.
-    val youtubeHttp = HttpClient(CIO) {
+    // separate client from the lyrics/biography traffic. OkHttp is used here
+    // because YouTube can return header lines above CIO's fixed 8 KiB limit.
+    val youtubeHttp = HttpClient(OkHttp) {
         expectSuccess = false
         followRedirects = true
         install(ContentNegotiation) {

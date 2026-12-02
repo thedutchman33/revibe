@@ -185,6 +185,9 @@ kotlin {
         val desktopMain by getting {
             dependencies {
                 implementation(libs.ktor.client.cio)
+                // OkHttp tolerates YouTube's >8 KiB response header lines; CIO
+                // rejects them with TooLongLineException before extraction.
+                implementation(libs.ktor.client.okhttp)
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.sqlite.jdbc)
                 implementation(libs.jaudiotagger)
