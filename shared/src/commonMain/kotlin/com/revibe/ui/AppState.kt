@@ -472,6 +472,10 @@ class AppViewModel(private val graph: AppGraph) {
     var accountNotice by mutableStateOf<String?>(null)
         private set
 
+    /** The signed-in account cannot use this device's locally bound library. */
+    var accountSwitchRequired by mutableStateOf(false)
+        private set
+
     /** Set once the recovery link has been exchanged; the UI asks for a new password. */
     var passwordResetReady by mutableStateOf(false)
         private set
@@ -636,8 +640,10 @@ class AppViewModel(private val graph: AppGraph) {
                 delay(1200)
                 graph.auth.restore()
                 if (graph.auth.state.value is AccountState.SignedIn && !graph.sync.claimLocalLibrary()) {
-                    graph.auth.signOut()
-                    authError = "This device's local library is linked to a different account. Sign in with that account to keep it."
+                    runCatching { graph.auth.signOut() }
+                    graph.auth.clearLocalSession()
+                    accountSwitchRequired = true
+                    authError = "This device's local library is linked to a different account. Switch accounts to remove it from this device, or sign in with the account that owns it."
                 }
                 graph.sync.start()
             }
@@ -3090,6 +3096,7 @@ class AppViewModel(private val graph: AppGraph) {
     fun clearAccountMessages() {
         authError = null
         accountNotice = null
+        accountSwitchRequired = false
     }
 
     /** Surfaces a deep-link failure (expired or malformed recovery link). */
@@ -3173,11 +3180,16 @@ class AppViewModel(private val graph: AppGraph) {
     /** Refuses to merge this device's library into a different account. */
     private suspend fun linkLocalLibrary() {
         if (!graph.sync.claimLocalLibrary()) {
-            graph.auth.signOut()
+            runCatching { graph.auth.signOut() }
+            // Even if the remote revoke fails, the rejected account must not stay
+            // signed in and see the previous account's local library.
+            graph.auth.clearLocalSession()
+            accountSwitchRequired = true
             throw IllegalStateException(
-                "This device's local library is linked to a different account. Sign in with that account to keep it, or use a separate device.",
+                "This device's local library is linked to a different account. Switch accounts to remove it from this device, or sign in with the account that owns it.",
             )
         }
+        accountSwitchRequired = false
     }
 
     fun signOut() {
@@ -3186,6 +3198,7 @@ class AppViewModel(private val graph: AppGraph) {
             authBusy = true
             authError = null
             accountNotice = null
+            accountSwitchRequired = false
             runCatching { graph.auth.signOut() }
                 .onFailure { authError = accountError(it) }
                 .onSuccess { accountNotice = "Signed out. Your local library remains on this device." }

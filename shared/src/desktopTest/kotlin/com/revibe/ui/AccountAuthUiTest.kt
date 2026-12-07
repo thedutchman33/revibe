@@ -30,10 +30,12 @@ class AccountAuthUiTest {
         busy: Boolean = false,
         error: String? = null,
         setupError: String? = null,
+        switchAccountRequired: Boolean = false,
         onSignIn: (String, String) -> Unit = { _, _ -> },
         onSignUp: (String, String) -> Unit = { _, _ -> },
         onGoogle: () -> Unit = {},
         onForgot: (String) -> Unit = {},
+        onSwitchAccount: () -> Unit = {},
     ) {
         RevibeTheme {
             Column(Modifier.width(420.dp).verticalScroll(rememberScrollState())) {
@@ -46,6 +48,8 @@ class AccountAuthUiTest {
                     onGoogle = onGoogle,
                     onForgotPassword = onForgot,
                     setupError = setupError,
+                    switchAccountRequired = switchAccountRequired,
+                    onSwitchAccount = onSwitchAccount,
                 )
             }
         }
@@ -181,6 +185,25 @@ class AccountAuthUiTest {
 
         onNodeWithContentDescription("Back to log in").performScrollTo().performClick()
         onNodeWithText("Log in to ReVibe").assertExists()
+    }
+
+    @Test
+    fun `account mismatch offers a guarded local-data switch`() = runComposeUiTest {
+        var switches = 0
+        setContent {
+            AuthHarness(
+                error = "This device's local library is linked to a different account.",
+                switchAccountRequired = true,
+                onSwitchAccount = { switches++ },
+            )
+        }
+
+        onNodeWithText("Switch account").performScrollTo().performClick()
+        onNodeWithText("Switch accounts on this device?").assertExists()
+        assertEquals(0, switches)
+
+        onNodeWithText("Remove & restart").performScrollTo().performClick()
+        assertEquals(1, switches)
     }
 
     @Test

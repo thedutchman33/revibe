@@ -232,6 +232,10 @@ private fun SignedOutAccountCard(
             Spacer(Modifier.height(12.dp))
             MessageBanner(message, isError = vm.authError != null)
         }
+        if (vm.accountSwitchRequired) {
+            Spacer(Modifier.height(12.dp))
+            SwitchAccountPrompt(busy = vm.authBusy || vm.resettingAppData, onSwitch = vm::resetAppData)
+        }
         if (setupError != null) {
             Spacer(Modifier.height(12.dp))
             SetupNotice(setupError)
@@ -245,7 +249,8 @@ private fun AuthModal(
     state: AccountState,
     onDismiss: () -> Unit,
 ) {
-    Modal(onDismiss = { if (!vm.authBusy) onDismiss() }) {
+    val busy = vm.authBusy || vm.resettingAppData
+    Modal(onDismiss = { if (!busy) onDismiss() }) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -260,12 +265,12 @@ private fun AuthModal(
                     modifier = Modifier
                         .size(28.dp)
                         .clip(CircleShape)
-                        .clickable(enabled = !vm.authBusy, onClick = onDismiss)
+                        .clickable(enabled = !busy, onClick = onDismiss)
                         .padding(6.dp),
                 )
             }
             AuthCardContent(
-                busy = vm.authBusy,
+                busy = busy,
                 error = vm.authError,
                 notice = vm.accountNotice,
                 onSignIn = vm::signIn,
@@ -275,6 +280,8 @@ private fun AuthModal(
                 onClearMessages = vm::clearAccountMessages,
                 stateMessage = (state as? AccountState.SignedOut)?.message,
                 setupError = (state as? AccountState.NotConfigured)?.reason,
+                switchAccountRequired = vm.accountSwitchRequired,
+                onSwitchAccount = vm::resetAppData,
                 showCard = false,
             )
         }
@@ -327,6 +334,8 @@ internal fun AuthCardContent(
     onClearMessages: () -> Unit = {},
     stateMessage: String? = null,
     setupError: String? = null,
+    switchAccountRequired: Boolean = false,
+    onSwitchAccount: () -> Unit = {},
     showCard: Boolean = true,
 ) {
     var mode by remember { mutableStateOf(AuthMode.LogIn) }
@@ -506,9 +515,76 @@ internal fun AuthCardContent(
             Spacer(Modifier.height(14.dp))
             MessageBanner(message, isError = error != null || (stateMessage != null && notice == null && error == null))
         }
+        if (switchAccountRequired) {
+            Spacer(Modifier.height(12.dp))
+            SwitchAccountPrompt(busy = busy, onSwitch = onSwitchAccount)
+        }
         if (setupError != null) {
             Spacer(Modifier.height(14.dp))
             SetupNotice(setupError)
+        }
+    }
+}
+
+/**
+ * A different account can only use this device after the previous account's
+ * local library is removed; the cloud copy and other devices stay untouched.
+ */
+@Composable
+private fun SwitchAccountPrompt(
+    busy: Boolean,
+    onSwitch: () -> Unit,
+) {
+    var confirming by remember { mutableStateOf(false) }
+    if (!confirming) {
+        RevibeButton(
+            "Switch account",
+            onClick = { confirming = true },
+            kind = ButtonKind.Outline,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+            centered = true,
+        )
+        return
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(RevibeColors.Danger.copy(alpha = 0.08f))
+            .padding(12.dp),
+    ) {
+        Text(
+            "Switch accounts on this device?",
+            style = RevibeType.bodyStrong,
+            color = RevibeColors.TextPrimary,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "This permanently removes this device's local library, history and saved session. " +
+                "Unsynced local changes will be lost; the old account's cloud library stays unchanged. " +
+                "ReVibe will restart, then you can log in with the other account.",
+            style = RevibeType.caption,
+            color = RevibeColors.TextSecondary,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RevibeButton(
+                "Cancel",
+                { confirming = false },
+                kind = ButtonKind.Ghost,
+                enabled = !busy,
+            )
+            Spacer(Modifier.width(8.dp))
+            RevibeButton(
+                "Remove & restart",
+                onSwitch,
+                enabled = !busy,
+            )
         }
     }
 }
