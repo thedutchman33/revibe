@@ -383,10 +383,10 @@ private fun UpdateControl(
 }
 
 private fun greeting(): String = when (LocalTime.now().hour) {
-    in 5..11 -> "Good Morning"
-    in 12..17 -> "Good Afternoon"
-    in 21..23 -> "Welcome Back"
-    else -> "Good Evening"
+    in 5..11 -> "Good morning"
+    in 12..16 -> "Good afternoon"
+    in 17..20 -> "Good evening"
+    else -> "Welcome back"
 }
 
 private fun openMediaItem(vm: AppViewModel, item: MediaItem) {
