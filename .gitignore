@@ -22,3 +22,4 @@ supabase/.temp/
 *.db-wal
 *.db-shm
 .md
+/latest/
