@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Rounded-square ReVibe logo silhouette; the equaliser bars are cut out
+         so the system tint reads as the app icon with dark bars. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M6.5,1 L17.5,1 A5.5,5.5 0 0 1 23,6.5 L23,17.5 A5.5,5.5 0 0 1 17.5,23 L6.5,23 A5.5,5.5 0 0 1 1,17.5 L1,6.5 A5.5,5.5 0 0 1 6.5,1 Z M4.1,11.5 A1.1,1.1 0 0 1 6.3,11.5 L6.3,12.5 A1.1,1.1 0 0 1 4.1,12.5 Z M7.5,9.3 A1.2,1.2 0 0 1 9.9,9.3 L9.9,14.7 A1.2,1.2 0 0 1 7.5,14.7 Z M11.1,7.5 A1.2,1.2 0 0 1 13.5,7.5 L13.5,16.5 A1.2,1.2 0 0 1 11.1,16.5 Z M14.7,9.3 A1.2,1.2 0 0 1 17.1,9.3 L17.1,14.7 A1.2,1.2 0 0 1 14.7,14.7 Z M18.1,11.5 A1.1,1.1 0 0 1 20.3,11.5 L20.3,12.5 A1.1,1.1 0 0 1 18.1,12.5 Z" />
+</vector>

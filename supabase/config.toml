@@ -1,0 +1,8 @@
+# Hosted project configuration managed with `supabase config diff/push`.
+# Only properties declared here are pushed; everything else stays as-is.
+# `supabase db push` is intentionally not used: this project has no migration
+# ledger yet, so migrations are applied explicitly and verified by CI.
+project_id = "gvwcgewdyflumqbajwvm"
+
+[auth.email]
+enable_confirmations = true

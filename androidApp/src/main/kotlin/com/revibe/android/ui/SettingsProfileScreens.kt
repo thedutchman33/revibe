@@ -77,6 +77,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -110,6 +111,8 @@ private val AuthFieldBorder = Color(0xFF727272)
 private val AuthDivider = Color(0x1FFFFFFF)
 private val ProfileGreen = Color(0xFF1E4D35)
 private val ProfileGreenDeep = Color(0xFF0B1A12)
+private val BrandRed = Color(0xFFFF4D4D)
+private const val REELHOUSE_URL = "https://reelhouse.me/"
 
 private enum class AuthMode { LogIn, SignUp, ForgotPassword }
 
@@ -117,6 +120,7 @@ private enum class AuthMode { LogIn, SignUp, ForgotPassword }
 
 @Composable
 fun SettingsScreen(vm: AppViewModel) {
+    val uriHandler = LocalUriHandler.current
     val account by vm.accountState.collectAsStateSafe()
     val sync by vm.syncStatus.collectAsStateSafe()
     val update by vm.updateState.collectAsStateSafe()
@@ -289,13 +293,24 @@ fun SettingsScreen(vm: AppViewModel) {
             SettingsDivider()
             SettingsInfoRow("Platform", vm.platformName)
             SettingsDivider()
-            SettingsInfoRow("Music source", "YouTube Music")
-            Text(
-                "Music from YouTube Music via InnerTubeX. ReVibe is a native Android player.",
-                style = RevibeType.caption,
-                color = RevibeColors.TextTertiary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            )
+            SettingsInfoRow("Support", "revibe@reelhouse.me")
+            SettingsDivider()
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("ReVibe", style = RevibeType.caption, color = AuthGreen)
+                Text(" by ", style = RevibeType.caption, color = RevibeColors.TextSecondary)
+                Text(
+                    "REELHOUSE",
+                    style = RevibeType.caption.copy(fontWeight = FontWeight.SemiBold),
+                    color = BrandRed,
+                    modifier = Modifier.clickable {
+                        runCatching { uriHandler.openUri(REELHOUSE_URL) }
+                    },
+                )
+            }
         }
     }
 
@@ -713,6 +728,14 @@ fun AccountScreen(vm: AppViewModel) {
                         SettingsInfoRow("Email", state.user.email)
                         SettingsDivider()
                         SettingsInfoRow("Cloud sync", syncLabel(sync.phase))
+                        if (state.user.isAdmin) {
+                            SettingsDivider()
+                            SettingsRow(
+                                title = "Admin Mode",
+                                subtitle = "Publish playlists and send Android notifications",
+                                onClick = vm::openAdmin,
+                            )
+                        }
                     }
                     item { SettingsSectionLabel("Sync") }
                     item {

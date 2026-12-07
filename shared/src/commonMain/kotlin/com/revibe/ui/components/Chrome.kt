@@ -459,7 +459,7 @@ private fun HomeTopBarAction(vm: AppViewModel, modifier: Modifier = Modifier) {
     }
 }
 
-private const val REELHOUSE_URL = "https://reelhouse1.vercel.app/"
+private const val REELHOUSE_URL = "https://reelhouse.me/"
 private val ReelHouseRed = Color(0xFFFF4D4D)
 
 /** Prominent partner link in the global bar, immediately left of the update pill. */

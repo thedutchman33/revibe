@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -239,6 +241,8 @@ private fun PinnedPlaylistList(vm: AppViewModel) {
 @Composable
 private fun PlaylistRow(vm: AppViewModel, playlist: com.revibe.model.Playlist) {
     var menuOpen by remember { mutableStateOf(false) }
+    var publishDialog by remember { mutableStateOf(false) }
+    val publication = vm.developerChoicePublicationFor(playlist.id)
     Box(Modifier.fillMaxWidth().secondaryClick { menuOpen = true }) {
         HoverSurface(
             modifier = Modifier.fillMaxWidth(),
@@ -277,7 +281,14 @@ private fun PlaylistRow(vm: AppViewModel, playlist: com.revibe.model.Playlist) {
                             SpotifyBadge(size = 11.dp)
                             Text("·", style = RevibeType.caption, color = RevibeColors.TextTertiary)
                         }
-                        Text("${playlist.trackCount} songs", style = RevibeType.caption, color = RevibeColors.TextSecondary)
+                        Text(
+                            buildString {
+                                append("${playlist.trackCount} songs")
+                                if (publication != null) append(" · Developer's Choice")
+                            },
+                            style = RevibeType.caption,
+                            color = if (publication != null) RevibeColors.Accent else RevibeColors.TextSecondary,
+                        )
                     }
                 }
                 if (playing) {
@@ -305,6 +316,32 @@ private fun PlaylistRow(vm: AppViewModel, playlist: com.revibe.model.Playlist) {
             onDismissRequest = { menuOpen = false },
             modifier = Modifier.background(RevibeColors.SurfaceRaised),
         ) {
+            if (vm.isAdmin) {
+                DropdownMenuItem(
+                    text = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Star,
+                                contentDescription = null,
+                                tint = RevibeColors.Accent,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                if (publication != null) "Edit Developer's Choice" else "Publish to Developer's Choice",
+                                style = RevibeType.bodyStrong.copy(fontSize = 13.sp),
+                                color = RevibeColors.TextPrimary,
+                            )
+                        }
+                    },
+                    onClick = {
+                        menuOpen = false
+                        publishDialog = true
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = {
                     Row(
@@ -330,6 +367,14 @@ private fun PlaylistRow(vm: AppViewModel, playlist: com.revibe.model.Playlist) {
                 },
             )
         }
+    }
+    if (publishDialog) {
+        DeveloperChoiceEditorDialog(
+            vm = vm,
+            playlist = playlist,
+            publication = publication,
+            onDismiss = { publishDialog = false },
+        )
     }
 }
 
@@ -543,8 +588,12 @@ fun LocalScreen(vm: AppViewModel) {
     }
 }
 
+private val SettingsReelHouseRed = Color(0xFFFF4D4D)
+private const val SETTINGS_REELHOUSE_URL = "https://reelhouse.me/"
+
 @Composable
 fun SettingsScreen(vm: AppViewModel) {
+    val uriHandler = LocalUriHandler.current
     val settings by vm.settings.collectAsState()
     val account by vm.accountState.collectAsState()
     val sync by vm.syncStatus.collectAsState()
@@ -752,6 +801,11 @@ fun SettingsScreen(vm: AppViewModel) {
                         Text("Version", style = RevibeType.bodyStrong, color = RevibeColors.TextPrimary, modifier = Modifier.weight(1f))
                         Text(vm.appVersion, style = RevibeType.body, color = RevibeColors.TextSecondary)
                     }
+                    HorizontalDivider(Modifier.padding(vertical = 10.dp), color = RevibeColors.OutlineSoft)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Support", style = RevibeType.bodyStrong, color = RevibeColors.TextPrimary, modifier = Modifier.weight(1f))
+                        Text("revibe@reelhouse.me", style = RevibeType.body, color = RevibeColors.TextSecondary)
+                    }
                     if (update.phase != UpdatePhase.DISABLED) {
                         HorizontalDivider(Modifier.padding(vertical = 10.dp), color = RevibeColors.OutlineSoft)
                         SettingsUpdateRow(vm, update)
@@ -768,6 +822,23 @@ fun SettingsScreen(vm: AppViewModel) {
                     ) {
                         Text("Licensing & compliance", style = RevibeType.bodyStrong, color = RevibeColors.TextPrimary, modifier = Modifier.weight(1f))
                         Icon(Icons.Rounded.ChevronRight, null, tint = RevibeColors.TextTertiary, modifier = Modifier.size(18.dp))
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 10.dp), color = RevibeColors.OutlineSoft)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("ReVibe", style = RevibeType.caption, color = RevibeColors.Accent)
+                        Text(" by ", style = RevibeType.caption, color = RevibeColors.TextSecondary)
+                        Text(
+                            "REELHOUSE",
+                            style = RevibeType.caption.copy(fontWeight = FontWeight.SemiBold),
+                            color = SettingsReelHouseRed,
+                            modifier = Modifier
+                                .clickable { runCatching { uriHandler.openUri(SETTINGS_REELHOUSE_URL) } }
+                                .pointerHoverIcon(PointerIcon.Hand),
+                        )
                     }
                 }
             }

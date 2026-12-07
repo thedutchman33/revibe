@@ -27,6 +27,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,8 +42,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revibe.ui.AppViewModel
+import com.revibe.ui.components.Artwork
 import com.revibe.ui.components.ButtonKind
 import com.revibe.ui.components.HoverSurface
+import com.revibe.ui.components.LocalArtworkLoader
 import com.revibe.ui.components.RevibeButton
 import com.revibe.ui.components.SpotifyLogo
 import com.revibe.ui.theme.RevibeColors
@@ -211,19 +214,30 @@ fun SpotifyImportEntry(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Box(
-                    Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(RevibeColors.Accent.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Rounded.LibraryMusic,
-                        contentDescription = null,
-                        tint = RevibeColors.Accent,
-                        modifier = Modifier.size(22.dp),
-                    )
+                val coverUrl = info.coverUrl
+                if (coverUrl.isNullOrBlank()) {
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(RevibeColors.Accent.copy(alpha = 0.18f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.LibraryMusic,
+                            contentDescription = null,
+                            tint = RevibeColors.Accent,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                } else {
+                    CompositionLocalProvider(LocalArtworkLoader provides vm.artworkLoader) {
+                        Artwork(
+                            url = coverUrl,
+                            modifier = Modifier.size(44.dp),
+                            cornerRadius = 8.dp,
+                        )
+                    }
                 }
                 Column(Modifier.weight(1f)) {
                     Text(

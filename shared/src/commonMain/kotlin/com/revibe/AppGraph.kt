@@ -2,6 +2,7 @@ package com.revibe
 
 import com.revibe.account.AuthManager
 import com.revibe.catalog.CatalogRepository
+import com.revibe.developers.DeveloperChoiceRepository
 import com.revibe.image.ArtworkLoader
 import com.revibe.imports.ImportRepository
 import com.revibe.library.LibraryRepository
@@ -57,6 +58,7 @@ class AppGraph(
     val settings: SettingsRepository,
     val auth: AuthManager,
     val sync: SyncEngine,
+    val developerChoice: DeveloperChoiceRepository,
     val updates: UpdateService,
     val local: LocalLibrary,
     val folderPicker: FolderPicker,

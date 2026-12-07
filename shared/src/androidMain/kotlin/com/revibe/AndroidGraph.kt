@@ -13,6 +13,8 @@ import com.revibe.catalog.CatalogRepository
 import com.revibe.catalog.MusicSourceManager
 import com.revibe.catalog.WikipediaArtistKnowledge
 import com.revibe.data.AndroidLibraryStore
+import com.revibe.developers.DeveloperChoiceApi
+import com.revibe.developers.DeveloperChoiceRepository
 import com.revibe.image.AndroidArtworkLoader
 import com.revibe.image.RetainedArtworkStore
 import com.revibe.image.createRevibeImageLoader
@@ -189,6 +191,10 @@ fun createAndroidRevibe(context: Context, appVersion: String): AndroidRevibe {
         // The deep-link Activity routes this flow to completePasswordReset().
         recoveryRedirectUri = "${AndroidOAuthLauncher.DEFAULT_REDIRECT}?flow=recovery",
     )
+    val developerChoice = DeveloperChoiceRepository(
+        api = DeveloperChoiceApi(http, cloudConfig, clientInfo = "revibe-android"),
+        config = cloudConfig,
+    )
     val sync = SyncEngine(
         api = CloudSyncApi(http, cloudConfig, clientInfo = "revibe-android"),
         auth = auth,
@@ -215,6 +221,7 @@ fun createAndroidRevibe(context: Context, appVersion: String): AndroidRevibe {
         settings = settings,
         auth = auth,
         sync = sync,
+        developerChoice = developerChoice,
         updates = updates,
         local = local,
         folderPicker = AndroidFolderPicker(),

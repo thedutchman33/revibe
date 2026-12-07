@@ -10,6 +10,8 @@ import com.revibe.catalog.CatalogRepository
 import com.revibe.catalog.MusicSourceManager
 import com.revibe.catalog.WikipediaArtistKnowledge
 import com.revibe.data.JdbcLibraryStore
+import com.revibe.developers.DeveloperChoiceApi
+import com.revibe.developers.DeveloperChoiceRepository
 import com.revibe.image.SkiaArtworkLoader
 import com.revibe.imports.ImportRepository
 import com.revibe.library.LibraryRepository
@@ -230,6 +232,10 @@ fun createDesktopGraph(): AppGraph {
         recoveryRedirectUri = DesktopOAuthLauncher.RECOVERY_REDIRECT_URI,
         recoveryCallback = oauthLauncher,
     )
+    val developerChoice = DeveloperChoiceRepository(
+        api = DeveloperChoiceApi(http, cloudConfig, clientInfo = "revibe-desktop"),
+        config = cloudConfig,
+    )
     val deviceName = System.getenv("COMPUTERNAME")?.takeIf { it.isNotBlank() }?.let { "$it · Windows" } ?: "Windows desktop"
     val sync = SyncEngine(
         api = CloudSyncApi(http, cloudConfig, clientInfo = "revibe-desktop"),
@@ -281,6 +287,7 @@ fun createDesktopGraph(): AppGraph {
         settings = settings,
         auth = auth,
         sync = sync,
+        developerChoice = developerChoice,
         updates = updates,
         local = local,
         folderPicker = SwingFolderPicker(),

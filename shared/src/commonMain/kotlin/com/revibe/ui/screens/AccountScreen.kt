@@ -989,6 +989,14 @@ private fun SignedInContent(vm: AppViewModel, user: AccountUser, sync: SyncStatu
                 Text(user.email, style = RevibeType.caption, color = RevibeColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (user.isAdmin) {
+                    RevibeButton(
+                        "Admin Mode",
+                        vm::openAdmin,
+                        kind = ButtonKind.Outline,
+                        icon = Icons.Rounded.AccountCircle,
+                    )
+                }
                 RevibeButton(if (editing) "Close" else "Edit profile", { editing = !editing }, kind = ButtonKind.Outline)
                 RevibeButton("Sign out", { vm.signOut() }, kind = ButtonKind.Ghost, icon = Icons.Rounded.Logout, enabled = !vm.authBusy)
             }

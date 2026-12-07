@@ -17,6 +17,7 @@ desktopApp/spotifyHelperResources/
 local.properties
 .idea/
 .kotlin/
+supabase/.temp/
 *.db
 *.db-wal
 *.db-shm

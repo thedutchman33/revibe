@@ -307,19 +307,34 @@ fun SpotifyAccountScreen(vm: AppViewModel) {
                                 }
                                 Spacer(Modifier.height(10.dp))
                             }
-                            Text(
-                                preview.name,
-                                style = RevibeType.title,
-                                color = RevibeColors.TextPrimary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "Spotify · ${preview.tracks.size} source tracks",
-                                style = RevibeType.caption,
-                                color = RevibeColors.TextTertiary,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                RevibeArtworkFill(
+                                    url = preview.coverUrl,
+                                    loader = vm.artworkLoader,
+                                    modifier = Modifier.size(56.dp),
+                                    cornerRadius = 8.dp,
+                                    placeholderSeed = preview.sourceId,
+                                    maxSizePx = 256,
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        preview.name,
+                                        style = RevibeType.title,
+                                        color = RevibeColors.TextPrimary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        "Spotify · ${preview.tracks.size} source tracks",
+                                        style = RevibeType.caption,
+                                        color = RevibeColors.TextTertiary,
+                                    )
+                                }
+                            }
                             Spacer(Modifier.height(14.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 ReviewStatTile("Matched", preview.matchedCount - preview.tracks.count { it.status == MatchStatus.NEEDS_REVIEW }, RevibeColors.Accent, Modifier.weight(1f))
@@ -408,6 +423,15 @@ fun SpotifyAccountScreen(vm: AppViewModel) {
                             ) {
                                 if (item.selected) Text("✓", color = RevibeColors.OnAccent, style = RevibeType.caption)
                             }
+                            Spacer(Modifier.size(12.dp))
+                            RevibeArtworkFill(
+                                url = item.track?.artworkUrl,
+                                loader = vm.artworkLoader,
+                                modifier = Modifier.size(40.dp),
+                                cornerRadius = 6.dp,
+                                placeholderSeed = item.source.title,
+                                maxSizePx = 160,
+                            )
                             Spacer(Modifier.size(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
@@ -502,6 +526,14 @@ fun SpotifyAccountScreen(vm: AppViewModel) {
                             ) {
                                 if (selected) Text("✓", style = RevibeType.caption.copy(fontSize = 12.sp), color = RevibeColors.OnAccent)
                             }
+                            RevibeArtworkFill(
+                                url = playlist.image,
+                                loader = vm.artworkLoader,
+                                modifier = Modifier.size(40.dp),
+                                cornerRadius = 6.dp,
+                                placeholderSeed = playlist.uri,
+                                maxSizePx = 160,
+                            )
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     playlist.name,

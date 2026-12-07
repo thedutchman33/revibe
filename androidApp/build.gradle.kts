@@ -2,6 +2,25 @@
 
 val revibeVersion = providers.gradleProperty("revibeVersion").get()
 
+// Firebase's public Android config. These values are not secrets, but they are
+// supplied per build so a checkout without a Firebase project still compiles and
+// runs; push registration is simply disabled until they are present.
+fun firebaseValue(environment: String, property: String): String =
+    providers.environmentVariable(environment)
+        .orElse(providers.gradleProperty(property))
+        .orElse("")
+        .get()
+        .trim()
+
+fun buildConfigString(value: String): String =
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+val firebaseReleaseApplicationId = firebaseValue("REVIBE_FIREBASE_RELEASE_APP_ID", "revibeFirebaseReleaseAppId")
+val firebaseDebugApplicationId = firebaseValue("REVIBE_FIREBASE_DEBUG_APP_ID", "revibeFirebaseDebugAppId")
+val firebaseApiKey = firebaseValue("REVIBE_FIREBASE_API_KEY", "revibeFirebaseApiKey")
+val firebaseProjectId = firebaseValue("REVIBE_FIREBASE_PROJECT_ID", "revibeFirebaseProjectId")
+val firebaseSenderId = firebaseValue("REVIBE_FIREBASE_SENDER_ID", "revibeFirebaseSenderId")
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.multiplatform)
@@ -25,20 +44,25 @@ android {
         }
         versionName = revibeVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "FIREBASE_API_KEY", buildConfigString(firebaseApiKey))
+        buildConfigField("String", "FIREBASE_PROJECT_ID", buildConfigString(firebaseProjectId))
+        buildConfigField("String", "FIREBASE_SENDER_ID", buildConfigString(firebaseSenderId))
     }
 
-    buildTypes {
-        debug {
-            applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
-        }
-        release {
-            isMinifyEnabled = false
-            // Signing is intentionally unset: a release AAB/APK is produced with
-            // the debug keystore for local testing until a Play signing key exists.
-            signingConfig = signingConfigs.getByName("debug")
-        }
+  buildTypes {
+    debug {
+        applicationIdSuffix = ".debug"
+        versionNameSuffix = "-debug"
+        buildConfigField("String", "FIREBASE_APP_ID", buildConfigString(firebaseDebugApplicationId))
     }
+    release {
+        isMinifyEnabled = false
+        buildConfigField("String", "FIREBASE_APP_ID", buildConfigString(firebaseReleaseApplicationId))
+        // Signing is intentionally unset: a release AAB/APK is produced with
+        // the debug keystore for local testing until a Play signing key exists.
+        signingConfig = signingConfigs.getByName("debug")
+    }
+}
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -90,6 +114,7 @@ dependencies {
     implementation(libs.ktor.client.okhttp)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.firebase.messaging)
 
     testImplementation("junit:junit:4.13.2")
     testImplementation(libs.robolectric)

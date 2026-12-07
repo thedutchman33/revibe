@@ -73,8 +73,10 @@ import com.revibe.ui.components.VerticalResizeHandle
 import com.revibe.ui.components.gradientFor
 import com.revibe.ui.screens.AccountAuthModal
 import com.revibe.ui.screens.AccountScreen
+import com.revibe.ui.screens.AdminScreen
 import com.revibe.ui.screens.AlbumScreen
 import com.revibe.ui.screens.ArtistScreen
+import com.revibe.ui.screens.DeveloperChoiceScreen
 import com.revibe.ui.screens.HomeScreen
 import com.revibe.ui.screens.SpotifyAccountScreen
 import com.revibe.ui.screens.LibraryScreen
@@ -188,6 +190,8 @@ fun RevibeApp(
                                     is Route.AlbumRoute -> AlbumScreen(vm)
                                     is Route.ArtistRoute -> ArtistScreen(vm)
                                     is Route.PlaylistRoute -> PlaylistScreen(vm)
+                                    is Route.DeveloperChoiceRoute -> DeveloperChoiceScreen(vm)
+                                    Route.Admin -> AdminScreen(vm)
                                 }
                             }
                         }

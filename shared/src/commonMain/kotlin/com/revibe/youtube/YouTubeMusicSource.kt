@@ -176,7 +176,66 @@ class YouTubeMusicSource(
             }
             .distinctBy { it.id }
 
-        return officialItems(mixShelves).ifEmpty { officialItems(shelves) }.take(20)
+        // Only cards from an actual mix shelf are accepted. Falling back to the
+        // rest of Home used to surface ordinary editorial playlists as mixes.
+        return officialItems(mixShelves).take(20)
+    }
+
+    /**
+     * Builds account-free "My Mix" cards from the user's own history. Each card
+     * is the real YouTube Music RDAMVM<videoId> radio queue for one recently
+     * played seed, so opening it uses the provider's normal playlist detail and
+     * playback path instead of a locally invented track list.
+     */
+    suspend fun mixesForHistory(history: List<Track>, limit: Int = 5): List<Album> = coroutineScope {
+        val seeds = history.asSequence()
+            .filter { it.source == MusicSourceId.YOUTUBE_MUSIC }
+            .filter { it.artist.isNotBlank() }
+            .filter { it.id.startsWith("${idPrefix}track:") }
+            .distinctBy { it.id }
+            .distinctBy { it.artist.trim().lowercase() }
+            .take(limit)
+            .toList()
+        if (seeds.isEmpty()) return@coroutineScope emptyList()
+
+        val permits = Semaphore(3)
+        val mixes = seeds.map { seed ->
+            async {
+                permits.withPermit {
+                    val page = try {
+                        nativeQueue(seed, limit = 30)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        null
+                    } ?: return@withPermit null
+                    val tracks = page.tracks.distinctBy { it.id }
+                    if (tracks.size < 2) return@withPermit null
+                    val videoId = page.seedVideoId.ifBlank {
+                        seed.id.removePrefix("${idPrefix}track:")
+                    }
+                    if (videoId.isBlank()) return@withPermit null
+                    val lineup = tracks.map { it.artist }
+                        .filter { it.isNotBlank() && it != "Unknown artist" }
+                        .distinctBy { it.trim().lowercase() }
+                        .take(3)
+                        .joinToString(", ")
+                    Album(
+                        id = "${idPrefix}playlist:RDAMVM$videoId",
+                        title = "",
+                        artist = lineup.ifBlank { seed.artist },
+                        artworkUrl = tracks.firstNotNullOfOrNull { it.artworkUrl } ?: seed.artworkUrl,
+                        trackCount = tracks.size,
+                        genre = "Mixed for you",
+                        artistId = seed.artistId,
+                        source = MusicSourceId.YOUTUBE_MUSIC,
+                        isPlaylist = true,
+                    )
+                }
+            }
+        }.awaitAll().filterNotNull()
+
+        mixes.mapIndexed { index, mix -> mix.copy(title = "My Mix ${index + 1}") }
     }
 
     /**
@@ -445,6 +504,9 @@ class YouTubeMusicSource(
             isPlaylist -> albumId.removePrefix(playlistPrefix)
             else -> albumId.substringAfter("${idPrefix}album:").ifBlank { albumId.removePrefix(idPrefix) }
         }
+        // Radio mixes (RDAMVM<videoId>) have no browsable VL page. Resolve them
+        // through the same native queue used for playback and Up next.
+        if (rawId.startsWith("RDAMVM")) return radioMixDetail(albumId, rawId)
         val browseId = when {
             rawId.startsWith("MPRE") -> rawId
             rawId.startsWith("VL") -> rawId
@@ -508,6 +570,35 @@ class YouTubeMusicSource(
             artistId = header?.artistId,
             source = MusicSourceId.YOUTUBE_MUSIC,
             isPlaylist = isPlaylist,
+        )
+        return AlbumDetail(album, tracks)
+    }
+
+    private suspend fun radioMixDetail(albumId: String, playlistId: String): AlbumDetail {
+        val videoId = playlistId.removePrefix("RDAMVM")
+        require(videoId.isNotBlank()) { "Radio mix has no seed video id" }
+        val seed = Track(
+            id = "${idPrefix}track:$videoId",
+            title = "",
+            artist = "",
+            album = "",
+            durationMs = 0,
+        )
+        val tracks = nativeQueue(seed, limit = 60).tracks.distinctBy { it.id }
+        val lineup = tracks.map { it.artist }
+            .filter { it.isNotBlank() && it != "Unknown artist" }
+            .distinctBy { it.trim().lowercase() }
+            .take(3)
+            .joinToString(", ")
+        val album = Album(
+            id = albumId,
+            title = "My Mix",
+            artist = lineup.ifBlank { "YouTube Music" },
+            artworkUrl = tracks.firstNotNullOfOrNull { it.artworkUrl },
+            trackCount = tracks.size,
+            genre = "Mixed for you",
+            source = MusicSourceId.YOUTUBE_MUSIC,
+            isPlaylist = true,
         )
         return AlbumDetail(album, tracks)
     }

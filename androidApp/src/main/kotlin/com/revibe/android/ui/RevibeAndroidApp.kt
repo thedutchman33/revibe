@@ -168,6 +168,8 @@ fun RevibeAndroidApp(vm: AppViewModel) {
                             is Route.AlbumRoute -> AlbumScreen(vm)
                             is Route.ArtistRoute -> ArtistScreen(vm)
                             is Route.PlaylistRoute -> PlaylistScreen(vm)
+                            is Route.DeveloperChoiceRoute -> DeveloperChoiceScreen(vm)
+                            Route.Admin -> AdminScreen(vm)
                         }
                     }
                 }

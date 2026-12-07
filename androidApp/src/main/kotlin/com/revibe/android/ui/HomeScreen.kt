@@ -1,5 +1,7 @@
 package com.revibe.android.ui
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,15 +30,23 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revibe.account.AccountState
+import com.revibe.developers.DeveloperChoicePlaylist
 import com.revibe.library.PlaylistRecency
 import com.revibe.library.RecentAlbums
 import com.revibe.library.RecentPlaylists
@@ -50,14 +60,32 @@ import com.revibe.ui.theme.RevibeColors
 import com.revibe.ui.theme.RevibeType
 import java.time.LocalTime
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+
+private const val REELHOUSE_URL = "https://reelhouse.me/"
+private val BrandRed = Color(0xFFFF4D4D)
+private const val HEADER_SWAP_MILLIS = 5_000L
 
 @Composable
 fun HomeScreen(vm: AppViewModel) {
     val account by vm.accountState.collectAsStateSafe()
     val update by vm.updateState.collectAsStateSafe()
+    val developerChoice by vm.developerChoice.collectAsStateSafe()
     val shelves = if (vm.homeCategory == HomeCategory.ALL) vm.shelves else vm.categoryShelves
     val loading = if (vm.homeCategory == HomeCategory.ALL) vm.homeLoading else vm.categoryLoading
     val error = if (vm.homeCategory == HomeCategory.ALL) vm.homeError else vm.categoryError
+
+    // The home header alternates between the time-of-day greeting and the
+    // REELHOUSE link every five seconds.
+    var showExplore by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(HEADER_SWAP_MILLIS)
+            showExplore = !showExplore
+        }
+    }
+    val uriHandler = LocalUriHandler.current
+    val headerStyle = RevibeType.heading.copy(fontSize = 26.sp)
 
     // Match desktop: library order for unplayed playlists, newest play first for
     // played ones, then cap the home grid at six cards.
@@ -75,7 +103,9 @@ fun HomeScreen(vm: AppViewModel) {
     }
     val hasContent = libraryPlaylists.isNotEmpty() ||
         recentItems.isNotEmpty() ||
+        developerChoice.isNotEmpty() ||
         vm.indiaHits != null ||
+        vm.mixedForYou != null ||
         vm.personalShelves.isNotEmpty() ||
         shelves.isNotEmpty()
 
@@ -111,13 +141,38 @@ fun HomeScreen(vm: AppViewModel) {
                 }
                 Spacer(Modifier.size(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        greeting(),
-                        style = RevibeType.heading.copy(fontSize = 26.sp),
-                        color = RevibeColors.TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Crossfade(
+                        targetState = showExplore,
+                        animationSpec = tween(durationMillis = 350),
+                        label = "home-header",
+                    ) { explore ->
+                        if (explore) {
+                            Text(
+                                buildAnnotatedString {
+                                    withStyle(SpanStyle(color = RevibeColors.TextPrimary)) {
+                                        append("Explore ")
+                                    }
+                                    withStyle(SpanStyle(color = BrandRed)) {
+                                        append("REELHOUSE")
+                                    }
+                                },
+                                style = headerStyle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.clickable {
+                                    runCatching { uriHandler.openUri(REELHOUSE_URL) }
+                                },
+                            )
+                        } else {
+                            Text(
+                                greeting(),
+                                style = headerStyle,
+                                color = RevibeColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
                 when (update.phase) {
                     UpdatePhase.AVAILABLE,
@@ -184,6 +239,18 @@ fun HomeScreen(vm: AppViewModel) {
                 }
             }
 
+            // Mandated order: Recently played → Developer's Choice → India's biggest hits.
+            if (developerChoice.isNotEmpty()) {
+                item(key = "developers-choice") {
+                    DeveloperChoiceShelf(vm, developerChoice)
+                }
+            }
+
+            vm.mixedForYou?.let { shelf ->
+                item(key = "mixed-for-you") {
+                    MediaShelf(shelf, vm) { openMediaItem(vm, it) }
+                }
+            }
             vm.indiaHits?.let { shelf ->
                 item(key = "india-biggest-hits") {
                     MediaShelf(shelf, vm) { openMediaItem(vm, it) }
@@ -232,6 +299,53 @@ fun HomeScreen(vm: AppViewModel) {
 }
 
 @Composable
+private fun DeveloperChoiceShelf(vm: AppViewModel, playlists: List<DeveloperChoicePlaylist>) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        SectionHeader(
+            "Developer's Choice",
+            subtitle = "Playlists handpicked by the Revibe team",
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(playlists, key = { it.id }) { publication ->
+                Column(
+                    Modifier
+                        .width(150.dp)
+                        .clickable { vm.openDeveloperChoice(publication.id) },
+                ) {
+                    RevibeArtworkFill(
+                        url = publication.artwork,
+                        loader = vm.artworkLoader,
+                        modifier = Modifier.size(150.dp),
+                        cornerRadius = 6.dp,
+                        placeholderSeed = publication.id,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        publication.title,
+                        style = RevibeType.title.copy(fontSize = 14.sp, lineHeight = 18.sp),
+                        color = RevibeColors.TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        publication.description.ifBlank {
+                            if (publication.trackCount == 1) "Playlist · 1 song" else "Playlist · ${publication.trackCount} songs"
+                        },
+                        style = RevibeType.caption,
+                        color = RevibeColors.TextTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun UpdateControl(
     state: UpdateState,
     onInstall: () -> Unit,
@@ -269,9 +383,10 @@ private fun UpdateControl(
 }
 
 private fun greeting(): String = when (LocalTime.now().hour) {
-    in 5..11 -> "Good morning"
-    in 12..17 -> "Good afternoon"
-    else -> "Good evening"
+    in 5..11 -> "Good Morning"
+    in 12..17 -> "Good Afternoon"
+    in 21..23 -> "Welcome Back"
+    else -> "Good Evening"
 }
 
 private fun openMediaItem(vm: AppViewModel, item: MediaItem) {

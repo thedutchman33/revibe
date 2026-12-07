@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.revibe.imports.SpotifyPlaylistPreview
 import com.revibe.imports.MatchStatus
 import com.revibe.ui.AppViewModel
+import com.revibe.ui.components.Artwork
 import com.revibe.ui.components.ButtonKind
 import com.revibe.ui.components.Chip
 import com.revibe.ui.components.RevibeButton
@@ -170,6 +171,11 @@ fun SpotifyAccountScreen(vm: AppViewModel) {
                         ) {
                             if (selected) Text("✓", style = RevibeType.caption.copy(fontSize = 12.sp), color = RevibeColors.OnAccent)
                         }
+                        Artwork(
+                            playlist.image,
+                            Modifier.size(40.dp),
+                            cornerRadius = 6.dp,
+                        )
                         Column(Modifier.weight(1f)) {
                             Text(
                                 playlist.name,
@@ -270,20 +276,32 @@ private fun SpotifyReviewPane(
                             }
                             Spacer(Modifier.height(12.dp))
                         }
-                        Text(
-                            preview.name,
-                            style = RevibeType.heading.copy(fontSize = 24.sp),
-                            color = RevibeColors.TextPrimary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Spotify · ${preview.tracks.size} source tracks" +
-                                if (preview.reachedTrackLimit) " · stopped at the 100k limit" else "",
-                            style = RevibeType.caption,
-                            color = RevibeColors.TextTertiary,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Artwork(
+                                preview.coverUrl,
+                                Modifier.size(56.dp),
+                                cornerRadius = 8.dp,
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    preview.name,
+                                    style = RevibeType.heading.copy(fontSize = 24.sp),
+                                    color = RevibeColors.TextPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "Spotify · ${preview.tracks.size} source tracks" +
+                                        if (preview.reachedTrackLimit) " · stopped at the 100k limit" else "",
+                                    style = RevibeType.caption,
+                                    color = RevibeColors.TextTertiary,
+                                )
+                            }
+                        }
                         Spacer(Modifier.height(16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             ReviewStatTile("Matched", preview.matchedCount - needsReview, RevibeColors.Accent, Modifier.weight(1f))

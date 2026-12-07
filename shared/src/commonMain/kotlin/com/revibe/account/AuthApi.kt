@@ -140,11 +140,21 @@ class AuthApi(
     }
 
     suspend fun fetchProfile(session: StoredSession): AccountUser {
-        val response = http.get(config.restUrl("/profiles")) {
+        var response = http.get(config.restUrl("/profiles")) {
             cloudHeaders()
             bearerAuth(session.accessToken)
-            parameter("select", "id,email,display_name,avatar_url")
+            parameter("select", "id,email,display_name,avatar_url,role")
             parameter("id", "eq.${session.user.id}")
+        }
+        // Deployments that have not applied the role migration yet must not sign
+        // the user out. Retry without the optional column; admin stays disabled.
+        if (response.status == HttpStatusCode.BadRequest) {
+            response = http.get(config.restUrl("/profiles")) {
+                cloudHeaders()
+                bearerAuth(session.accessToken)
+                parameter("select", "id,email,display_name,avatar_url")
+                parameter("id", "eq.${session.user.id}")
+            }
         }
         ensureSuccess(response)
         val profile = response.body<List<ProfileDto>>().firstOrNull()
@@ -202,6 +212,7 @@ class AuthApi(
         email = email.orEmpty(),
         displayName = display_name,
         avatarUrl = avatar_url,
+        role = role,
     )
 
     private suspend fun ensureSuccess(response: HttpResponse) {
@@ -272,6 +283,7 @@ class AuthApi(
         val email: String? = null,
         val display_name: String? = null,
         val avatar_url: String? = null,
+        val role: String? = null,
     )
 
     @Serializable private data class GoTrueUser(

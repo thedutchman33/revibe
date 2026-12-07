@@ -174,6 +174,15 @@ class SpotifyLinkImporter(private val http: HttpClient) {
                 ?.get("url")
                 ?.jsonPrimitive
                 ?.contentOrNull
+                ?: entity["visualIdentity"]
+                    ?.jsonObject
+                    ?.get("image")
+                    ?.jsonArray
+                    ?.lastOrNull()
+                    ?.jsonObject
+                    ?.get("url")
+                    ?.jsonPrimitive
+                    ?.contentOrNull
         val trackList = entity["trackList"]?.jsonArray ?: JsonArray(emptyList())
         val accessToken =
             state

@@ -267,7 +267,7 @@ private enum class AlbumSort(val label: String) {
 }
 
 @Composable
-private fun CollectionHeader(
+internal fun CollectionHeader(
     kind: String,
     title: String,
     creator: String,
@@ -759,6 +759,7 @@ fun PlaylistScreen(vm: AppViewModel) {
     val detail = vm.playlistDetail
     var showRename by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
+    var showPublish by remember { mutableStateOf(false) }
     var newName by remember(detail?.playlist?.name) { mutableStateOf(detail?.playlist?.name.orEmpty()) }
     var newDescription by remember(detail?.playlist?.description) { mutableStateOf(detail?.playlist?.description.orEmpty()) }
 
@@ -782,6 +783,7 @@ fun PlaylistScreen(vm: AppViewModel) {
                     showRename = true
                 },
                 onDelete = { showDelete = true },
+                onPublish = { showPublish = true },
             )
         }
 
@@ -804,6 +806,14 @@ fun PlaylistScreen(vm: AppViewModel) {
                     }
                 }
             }
+        }
+        if (showPublish && detail != null) {
+            DeveloperChoiceEditorDialog(
+                vm = vm,
+                playlist = detail.playlist,
+                publication = vm.developerChoicePublicationFor(detail.playlist.id),
+                onDismiss = { showPublish = false },
+            )
         }
         if (showDelete) {
             Modal(onDismiss = { showDelete = false }) {
@@ -832,6 +842,7 @@ private fun PlaylistBody(
     detail: PlaylistDetail,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    onPublish: () -> Unit,
 ) {
     val state by vm.playerState.collectAsState()
     var query by remember(detail.playlist.id) { mutableStateOf("") }
@@ -902,6 +913,9 @@ private fun PlaylistBody(
                     onAddSongs = { vm.openAddToPlaylist(detail.playlist.id) },
                     onRename = onRename,
                     onDelete = onDelete,
+                    onPublish = onPublish,
+                    canPublish = vm.isAdmin,
+                    published = vm.developerChoicePublicationFor(detail.playlist.id) != null,
                 )
             }
 
@@ -988,6 +1002,9 @@ private fun PlaylistHeader(
     onAddSongs: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    onPublish: () -> Unit,
+    canPublish: Boolean,
+    published: Boolean,
 ) {
     var optionsOpen by remember { mutableStateOf(false) }
     val tracks = entries.map { it.track }
@@ -1015,6 +1032,18 @@ private fun PlaylistHeader(
                     onDismissRequest = { optionsOpen = false },
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(RevibeColors.SurfaceRaised),
                 ) {
+                    if (canPublish) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    if (published) "Edit Developer's Choice" else "Publish to Developer's Choice",
+                                    style = RevibeType.label,
+                                    color = RevibeColors.Accent,
+                                )
+                            },
+                            onClick = { optionsOpen = false; onPublish() },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("Edit name & details", style = RevibeType.label, color = RevibeColors.TextPrimary) },
                         onClick = { optionsOpen = false; onRename() },
@@ -1080,7 +1109,7 @@ private fun PlaylistHeader(
 }
 
 @Composable
-private fun PlaylistActionIcon(
+internal fun PlaylistActionIcon(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     description: String,
     onClick: () -> Unit,
@@ -1097,7 +1126,7 @@ private fun PlaylistActionIcon(
 }
 
 @Composable
-private fun PlaylistPill(
+internal fun PlaylistPill(
     text: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit,
@@ -1123,7 +1152,7 @@ private fun PlaylistPill(
 }
 
 @Composable
-private fun PlaylistSearchField(
+internal fun PlaylistSearchField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -1170,7 +1199,7 @@ private fun PlaylistSearchField(
 }
 
 @Composable
-private fun PlaylistTableHeader(showAlbum: Boolean, showDate: Boolean) {
+internal fun PlaylistTableHeader(showAlbum: Boolean, showDate: Boolean) {
     Row(
         Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp).height(34.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1198,7 +1227,7 @@ private fun PlaylistTableHeader(showAlbum: Boolean, showDate: Boolean) {
 }
 
 @Composable
-private fun PlaylistTrackRow(
+internal fun PlaylistTrackRow(
     entry: PlaylistTrackEntry,
     index: Int,
     showAlbum: Boolean,
@@ -1368,7 +1397,7 @@ private fun PlaylistTrackRow(
     }
 }
 
-private fun formatCollectionDuration(ms: Long): String {
+internal fun formatCollectionDuration(ms: Long): String {
     val minutes = ms / 60_000
     return when {
         minutes >= 60 -> "${minutes / 60} hr ${minutes % 60} min"

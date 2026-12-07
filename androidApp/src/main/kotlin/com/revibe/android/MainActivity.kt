@@ -16,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.revibe.account.OAuthCallbackBus
 import com.revibe.android.playback.RevibePlaybackService
+import com.revibe.android.push.RevibePush
 import com.revibe.android.ui.RevibeAndroidApp
 import com.revibe.platform.AndroidDocumentPicker
 import com.revibe.platform.PickedDocument
@@ -59,6 +60,7 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
 
         val app = application as RevibeApplication
+        handlePushRoute(intent, app)
         setContent {
             RevibeAndroidApp(app.viewModel)
         }
@@ -80,6 +82,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
+        handlePushRoute(intent, application as RevibeApplication)
     }
 
     override fun onPause() {
@@ -118,6 +121,17 @@ class MainActivity : ComponentActivity() {
             return
         }
         OAuthCallbackBus.deliver(data)
+    }
+
+    /** A notification tap carries the screen the administrator chose. */
+    private fun handlePushRoute(intent: Intent?, app: RevibeApplication) {
+        val route = intent?.getStringExtra(RevibePush.EXTRA_ROUTE) ?: return
+        intent.removeExtra(RevibePush.EXTRA_ROUTE)
+        if (route.isBlank()) {
+            app.viewModel.openHome()
+        } else {
+            app.viewModel.openNotificationDestination(route)
+        }
     }
 
     private fun requestRuntimePermissions() {

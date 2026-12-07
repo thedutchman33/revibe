@@ -8,8 +8,14 @@ import com.revibe.model.SearchKind
 import com.revibe.model.SearchPage
 import com.revibe.model.SearchResults
 import com.revibe.model.Track
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 
 /**
  * Orchestrates the active catalog sources and the artist knowledge source.
@@ -92,6 +98,37 @@ class CatalogRepository(
 
     suspend fun shelfAlbums(query: String, market: String, limit: Int = 12): List<Album> =
         sources.shelfAlbums(query, market, limit)
+
+    /**
+     * Keeps only albums/playlists whose real track list is longer than
+     * [minExclusive]. Shelf cards often carry no count, so each candidate is
+     * verified against its detail page instead of trusting search metadata.
+     */
+    suspend fun albumsWithMoreThanTracks(
+        candidates: List<Album>,
+        minExclusive: Int,
+        market: String,
+    ): List<Album> = coroutineScope {
+        val permits = Semaphore(4)
+        candidates.distinctBy { it.id }
+            .map { candidate ->
+                async {
+                    permits.withPermit {
+                        val detail = try {
+                            album(candidate.id, market)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            null
+                        } ?: return@withPermit null
+                        val count = detail.tracks.size
+                        if (count > minExclusive) candidate.copy(trackCount = count) else null
+                    }
+                }
+            }
+            .awaitAll()
+            .filterNotNull()
+    }
 
     suspend fun officialMixes(market: String): List<Album> = sources.officialMixes(market)
 

@@ -298,6 +298,67 @@ class AuthApiTest {
         assertTrue(manager.state.value is AccountState.SignedOut)
     }
 
+    @Test
+    fun `profile role from the backend enables admin mode`() = runBlocking {
+        var authorization: String? = null
+        val session = StoredSession(
+            accessToken = "access-1",
+            refreshToken = "refresh-1",
+            expiresAt = Long.MAX_VALUE,
+            user = AccountUser("admin-1", "admin@example.com"),
+        )
+        val api = api { request ->
+            authorization = request.headers[HttpHeaders.Authorization]
+            assertTrue(request.url.parameters["select"].orEmpty().contains("role"))
+            respond(
+                content = """[{"id":"admin-1","email":"admin@example.com","role":"admin"}]""",
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+
+        val user = api.fetchProfile(session)
+
+        assertEquals("Bearer access-1", authorization)
+        assertEquals("admin", user.role)
+        assertTrue(user.isAdmin)
+    }
+
+    @Test
+    fun `profile fetch still works before the role migration is applied`() = runBlocking {
+        val selects = mutableListOf<String>()
+        val session = StoredSession(
+            accessToken = "access-1",
+            refreshToken = "refresh-1",
+            expiresAt = Long.MAX_VALUE,
+            user = AccountUser("user-1", "a@example.com"),
+        )
+        val api = api { request ->
+            val select = request.url.parameters["select"].orEmpty()
+            selects += select
+            if (select.contains("role")) {
+                respondError(
+                    HttpStatusCode.BadRequest,
+                    """{"message":"column profiles.role does not exist","code":"42703"}""",
+                )
+            } else {
+                respond(
+                    content = """[{"id":"user-1","email":"a@example.com","display_name":"A"}]""",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+            }
+        }
+
+        val user = api.fetchProfile(session)
+
+        assertEquals(2, selects.size)
+        assertFalse(selects.last().contains("role"))
+        assertNull(user.role)
+        assertFalse(user.isAdmin)
+        assertEquals("A", user.displayName)
+    }
+
     private class FakeOAuthLauncher(
         private val authorization: OAuthAuthorization? = null,
         private val failure: OAuthException? = null,

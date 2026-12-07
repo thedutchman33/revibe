@@ -8,7 +8,11 @@ data class AccountUser(
     val email: String,
     val displayName: String? = null,
     val avatarUrl: String? = null,
+    /** Server-owned role from public.profiles; never inferred or hardcoded in the app. */
+    val role: String? = null,
 ) {
+    val isAdmin: Boolean get() = role.equals("admin", ignoreCase = true)
+
     val initials: String
         get() {
             val source = displayName?.trim()?.takeIf { it.isNotEmpty() } ?: email.substringBefore('@')

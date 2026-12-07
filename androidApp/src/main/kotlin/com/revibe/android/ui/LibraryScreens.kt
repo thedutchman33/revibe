@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -55,6 +56,7 @@ import com.revibe.model.Artist
 import com.revibe.model.Playlist
 import com.revibe.ui.AppViewModel
 import com.revibe.ui.components.SpotifyBadge
+import com.revibe.ui.screens.DeveloperChoiceEditorDialog
 import com.revibe.ui.theme.RevibeColors
 import com.revibe.ui.theme.RevibeType
 
@@ -214,6 +216,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.PinnedSection(vm: App
 private fun PlaylistRow(playlist: Playlist, vm: AppViewModel) {
     var menuOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var publishDialog by remember { mutableStateOf(false) }
+    val publication = vm.developerChoicePublicationFor(playlist.id)
     Box(Modifier.fillMaxWidth()) {
         Row(
             Modifier
@@ -243,9 +247,12 @@ private fun PlaylistRow(playlist: Playlist, vm: AppViewModel) {
                         Text("·", style = RevibeType.caption, color = RevibeColors.TextTertiary)
                     }
                     Text(
-                        "Playlist · ${playlist.trackCount} ${if (playlist.trackCount == 1) "song" else "songs"}",
+                        buildString {
+                            append("Playlist · ${playlist.trackCount} ${if (playlist.trackCount == 1) "song" else "songs"}")
+                            if (publication != null) append(" · Developer's Choice")
+                        },
                         style = RevibeType.caption,
-                        color = RevibeColors.TextTertiary,
+                        color = if (publication != null) RevibeColors.Accent else RevibeColors.TextTertiary,
                     )
                 }
             }
@@ -265,6 +272,32 @@ private fun PlaylistRow(playlist: Playlist, vm: AppViewModel) {
             onDismissRequest = { menuOpen = false },
             modifier = Modifier.background(RevibeColors.SurfaceRaised),
         ) {
+            if (vm.isAdmin) {
+                DropdownMenuItem(
+                    text = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Star,
+                                contentDescription = null,
+                                tint = RevibeColors.Accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                if (publication != null) "Edit Developer's Choice" else "Publish to Developer's Choice",
+                                style = RevibeType.body,
+                                color = RevibeColors.TextPrimary,
+                            )
+                        }
+                    },
+                    onClick = {
+                        menuOpen = false
+                        publishDialog = true
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = {
                     Row(
@@ -286,6 +319,14 @@ private fun PlaylistRow(playlist: Playlist, vm: AppViewModel) {
                 },
             )
         }
+    }
+    if (publishDialog) {
+        DeveloperChoiceEditorDialog(
+            vm = vm,
+            playlist = playlist,
+            publication = publication,
+            onDismiss = { publishDialog = false },
+        )
     }
     if (confirmDelete) {
         AlertDialog(

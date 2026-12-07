@@ -912,7 +912,7 @@ private fun MenuText(text: String, icon: ImageVector? = null, danger: Boolean = 
 }
 
 @Composable
-private fun DetailBackdrop(url: String?, seed: String?, vm: AppViewModel) {
+internal fun DetailBackdrop(url: String?, seed: String?, vm: AppViewModel) {
     RevibeArtworkBackground(
         url = url,
         loader = vm.artworkLoader,
@@ -926,12 +926,13 @@ private fun DetailBackdrop(url: String?, seed: String?, vm: AppViewModel) {
 }
 
 @Composable
-private fun DetailTopBarOverlay(
+internal fun DetailTopBarOverlay(
     onBack: () -> Unit,
     menuOpen: Boolean,
     onMenuOpen: () -> Unit,
     onMenuDismiss: () -> Unit,
     menu: @Composable () -> Unit,
+    showMenu: Boolean = true,
 ) {
     Row(
         Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
@@ -939,14 +940,16 @@ private fun DetailTopBarOverlay(
     ) {
         CircleAction(Icons.Rounded.ArrowBack, "Back", onBack)
         Spacer(Modifier.weight(1f))
-        Box {
-            CircleAction(Icons.Rounded.MoreVert, "More options", onMenuOpen)
-            DropdownMenu(
-                expanded = menuOpen,
-                onDismissRequest = onMenuDismiss,
-                modifier = Modifier.background(RevibeColors.SurfaceRaised),
-            ) {
-                menu()
+        if (showMenu) {
+            Box {
+                CircleAction(Icons.Rounded.MoreVert, "More options", onMenuOpen)
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = onMenuDismiss,
+                    modifier = Modifier.background(RevibeColors.SurfaceRaised),
+                ) {
+                    menu()
+                }
             }
         }
     }
@@ -967,7 +970,7 @@ private fun CircleAction(icon: ImageVector, label: String, onClick: () -> Unit) 
 }
 
 @Composable
-private fun DetailHero(
+internal fun DetailHero(
     title: String,
     creator: String,
     creatorInitial: String,
@@ -1057,7 +1060,7 @@ private fun DetailHero(
 }
 
 @Composable
-private fun ActionIcon(
+internal fun ActionIcon(
     icon: ImageVector,
     label: String,
     tint: Color = RevibeColors.TextPrimary,
@@ -1212,10 +1215,11 @@ private fun DragHandle(
 }
 
 @Composable
-private fun DetailSongRow(
+internal fun DetailSongRow(
     track: Track,
     vm: AppViewModel,
     playing: Boolean,
+    showDuration: Boolean = false,
     editing: Boolean = false,
     dragging: Boolean = false,
     dragHandle: (@Composable () -> Unit)? = null,
@@ -1272,6 +1276,14 @@ private fun DetailSongRow(
                 )
             }
         } else {
+            if (showDuration && track.durationMs > 0) {
+                Text(
+                    rowDurationLabel(track.durationMs),
+                    style = RevibeType.caption.copy(fontSize = 12.sp),
+                    color = RevibeColors.TextTertiary,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            }
             IconButton(onClick = onMenu, modifier = Modifier.size(38.dp)) {
                 Icon(
                     Icons.Rounded.MoreVert,
@@ -1285,7 +1297,7 @@ private fun DetailSongRow(
 }
 
 @Composable
-private fun SongOptionsDialog(
+internal fun SongOptionsDialog(
     track: Track,
     vm: AppViewModel,
     onDismiss: () -> Unit,
@@ -1651,6 +1663,13 @@ private fun LoadingPane() {
     Box(Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(color = RevibeColors.Accent, strokeWidth = 2.dp)
     }
+}
+
+private fun rowDurationLabel(ms: Long): String {
+    val totalSeconds = (ms / 1000).coerceAtLeast(0)
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+    return "$minutes:${seconds.toString().padStart(2, '0')}"
 }
 
 private fun formatTotalDuration(ms: Long): String {

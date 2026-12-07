@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.revibe.developers.DeveloperChoicePlaylist
 import com.revibe.library.PlaylistRecency
 import com.revibe.library.RecentAlbums
 import com.revibe.library.RecentPlaylists
@@ -78,6 +79,7 @@ import com.revibe.ui.theme.RevibeType
 @Composable
 fun HomeScreen(vm: AppViewModel) {
     val state by vm.playerState.collectAsState()
+    val developerChoice by vm.developerChoice.collectAsState()
     val recentAlbums = remember(vm.recentHistory) { RecentAlbums.from(vm.recentHistory) }
     val playlistRecents = remember(vm.playlists, vm.recentlyPlayedPlaylists) {
         PlaylistRecency.order(vm.playlists, vm.recentlyPlayedPlaylists)
@@ -308,6 +310,17 @@ fun HomeScreen(vm: AppViewModel) {
                             }
 
                             HomepageSectionKind.INDIA_HITS -> {
+                                // Mandated order: Recently played → Developer's Choice → India's biggest hits.
+                                if (developerChoice.isNotEmpty()) {
+                                    item("developers-choice") {
+                                        DeveloperChoiceShelf(vm, developerChoice)
+                                    }
+                                }
+                                vm.mixedForYou?.let { shelf ->
+                                    item("mixed-for-you") {
+                                        PersonalShelf(vm, shelf, eyebrow = "Made for you")
+                                    }
+                                }
                                 vm.indiaHits?.let { shelf ->
                                     item("india-biggest-hits") {
                                         PersonalShelf(
@@ -579,6 +592,37 @@ private fun recentRemoveAction(vm: AppViewModel, entry: RecentRowEntry): (() -> 
     RecentKind.ALBUM -> entry.item.album?.let { album -> { vm.removeRecentAlbum(album.id) } }
     RecentKind.PLAYLIST -> entry.playlistId?.let { playlistId -> { vm.removeRecentPlaylist(playlistId) } }
     RecentKind.LIKED -> null
+}
+
+@Composable
+private fun DeveloperChoiceShelf(vm: AppViewModel, playlists: List<DeveloperChoicePlaylist>) {
+    Column {
+        SectionHeader(
+            title = "Developer's Choice",
+            subtitle = "Playlists handpicked by the Revibe team",
+            eyebrow = "Featured",
+        )
+        Spacer(Modifier.height(16.dp))
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            contentPadding = PaddingValues(end = 24.dp),
+        ) {
+            items(playlists, key = { it.id }) { publication ->
+                MediaCard(
+                    item = MediaItem(
+                        id = "developers-choice:${publication.id}",
+                        title = publication.title,
+                        subtitle = publication.description.ifBlank {
+                            if (publication.trackCount == 1) "Playlist · 1 song" else "Playlist · ${publication.trackCount} songs"
+                        },
+                        imageUrl = publication.artwork,
+                    ),
+                    onOpen = { vm.openDeveloperChoice(publication.id) },
+                    onPlay = { vm.playDeveloperChoice(publication.id) },
+                )
+            }
+        }
+    }
 }
 
 @Composable

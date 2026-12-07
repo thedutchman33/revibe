@@ -14,6 +14,13 @@ import com.revibe.imports.SpotifyPlaylistPreview
 import com.revibe.account.AuthException
 import com.revibe.account.AuthValidation
 import com.revibe.catalog.ArtistKnowledge
+import com.revibe.account.StoredSession
+import com.revibe.developers.DeveloperChoiceException
+import com.revibe.developers.AdminNotificationDestination
+import com.revibe.developers.AndroidDevice
+import com.revibe.developers.DeveloperChoicePlaylist
+import com.revibe.developers.PushNotificationRecord
+import com.revibe.developers.PushRecipient
 import com.revibe.model.Album
 import com.revibe.model.AlbumDetail
 import com.revibe.model.LayoutSpec
@@ -34,6 +41,7 @@ import com.revibe.personalization.HomepagePlan
 import com.revibe.personalization.HomepageSectionKind
 import com.revibe.personalization.HomepageSectionManager
 import com.revibe.personalization.UserMaturity
+import com.revibe.platform.isoToMillis
 import com.revibe.playback.PlaybackSession
 import com.revibe.spotify.SpotifyLinkInfo
 import com.revibe.spotify.SpotifyPlaylistMeta
@@ -69,6 +77,8 @@ sealed interface Route {
     data object Settings : Route
     data object Account : Route
     data object SpotifyAccount : Route
+    data object Admin : Route
+    data class DeveloperChoiceRoute(val id: String) : Route
     data class AlbumRoute(val id: String) : Route
     data class ArtistRoute(val id: String) : Route
     data class PlaylistRoute(val id: String) : Route
@@ -113,12 +123,14 @@ private data class HomeShelfCache(
     val market: String,
     val discovery: List<Shelf> = emptyList(),
     val personal: List<Shelf> = emptyList(),
+    val mixed: Shelf? = null,
     val india: Shelf? = null,
     val savedAt: Long = 0L,
 )
 
 private val homeCacheJson = Json { ignoreUnknownKeys = true; isLenient = true }
 private const val HOME_CACHE_KEY = "home_shelves_v1"
+private const val BOLLYWOOD_NOW_QUERY = "bollywood hits"
 
 private data class HomeLocalData(
     val activity: UserActivitySnapshot,
@@ -172,6 +184,8 @@ class AppViewModel(private val graph: AppGraph) {
     var homePlan by mutableStateOf(HomepageSectionManager.plan(UserActivitySnapshot(), false))
         private set
     var personalShelves by mutableStateOf<List<Shelf>>(emptyList())
+        private set
+    var mixedForYou by mutableStateOf<Shelf?>(null)
         private set
     var indiaHits by mutableStateOf<Shelf?>(null)
         private set
@@ -387,6 +401,69 @@ class AppViewModel(private val graph: AppGraph) {
 
     val accountState = graph.auth.state
     val syncStatus = graph.sync.status
+
+    /** Public Developer's Choice shelf. Backend-driven and readable by guests. */
+    val developerChoice = graph.developerChoice.published
+    var developerChoiceDetail by mutableStateOf<DeveloperChoicePlaylist?>(null)
+        private set
+
+    /** Administrator state. All writes are still authorized by the backend. */
+    var adminPublications by mutableStateOf<List<DeveloperChoicePlaylist>>(emptyList())
+        private set
+    var adminRecipients by mutableStateOf<List<PushRecipient>>(emptyList())
+        private set
+    /** Every reporting Android install, including signed-out guests. */
+    var adminAndroidDevices by mutableStateOf<List<AndroidDevice>>(emptyList())
+        private set
+    var adminNotificationHistory by mutableStateOf<List<PushNotificationRecord>>(emptyList())
+        private set
+    var adminBusy by mutableStateOf(false)
+        private set
+    var adminPublishBusy by mutableStateOf(false)
+        private set
+    var adminNotificationBusy by mutableStateOf(false)
+        private set
+    var adminError by mutableStateOf<String?>(null)
+        private set
+    var adminNotice by mutableStateOf<String?>(null)
+        private set
+    var adminNotificationTitle by mutableStateOf("")
+        private set
+    var adminNotificationBody by mutableStateOf("")
+        private set
+    var adminNotificationRoute by mutableStateOf("")
+        private set
+
+    /** Pickable notification destinations; published Developer's Choice entries are listed by title. */
+    val adminNotificationDestinations: List<AdminNotificationDestination>
+        get() = buildList {
+            add(AdminNotificationDestination("Home", ""))
+            add(AdminNotificationDestination("Library", "library"))
+            add(AdminNotificationDestination("Search", "search"))
+            add(AdminNotificationDestination("Account", "account"))
+            adminPublications
+                .filter { it.published }
+                .forEach { publication ->
+                    add(
+                        AdminNotificationDestination(
+                            label = "Developer's Choice · ${publication.title}",
+                            route = "developer_choice:${publication.id}",
+                        ),
+                    )
+                }
+        }
+
+    var adminAudience by mutableStateOf("all")
+        private set
+    var adminSelectedRecipients by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    /** Last FCM token delivered by the Android service; registered once signed in. */
+    var fcmToken by mutableStateOf<String?>(null)
+        private set
+
+    val isAdmin: Boolean
+        get() = (accountState.value as? AccountState.SignedIn)?.user?.isAdmin == true
     val updateState = graph.updates.state
     var authBusy by mutableStateOf(false)
         private set
@@ -436,6 +513,12 @@ class AppViewModel(private val graph: AppGraph) {
     private var lastSessionBucket: Long = -1L
     private var homeJob: Job? = null
     private var libraryRefreshStarted = false
+    private var adminRefreshJob: Job? = null
+    private var adminRefreshedFor: String? = null
+    private var adminRefreshedAt = 0L
+    private var fcmRegistrationJob: Job? = null
+    private var registeredFcmKey: String? = null
+    private var lastReportedAndroidInstall: Boolean? = null
 
     /**
      * Decode the paint-sized Home cache on a worker as soon as the view model
@@ -452,6 +535,7 @@ class AppViewModel(private val graph: AppGraph) {
         if (cached != null) {
             shelves = cached.discovery
             personalShelves = cached.personal
+            mixedForYou = cached.mixed
             homeLoading = false
         }
         cached
@@ -520,6 +604,19 @@ class AppViewModel(private val graph: AppGraph) {
                     .map { it.pinnedPlaylistIds }
                     .distinctUntilChanged()
                     .collect { pinnedPlaylistIds = it }
+            }
+            launch {
+                graph.auth.state.collect { state ->
+                    if (state !is AccountState.Restoring) {
+                        reportAndroidInstall(state is AccountState.SignedIn)
+                    }
+                    if (state is AccountState.SignedIn) {
+                        registerPendingFcmToken()
+                        if (state.user.isAdmin) refreshDeveloperChoiceAdmin()
+                    } else if (state is AccountState.SignedOut) {
+                        registeredFcmKey = null
+                    }
+                }
             }
             launch {
                 graph.sync.events.collect {
@@ -598,7 +695,10 @@ class AppViewModel(private val graph: AppGraph) {
         }
         when (route) {
             Route.Home -> loadHome()
-            Route.Library -> scope.launch { refreshLibrary() }
+            Route.Library -> {
+                scope.launch { refreshLibrary() }
+                refreshDeveloperChoiceAdmin()
+            }
             Route.Liked -> scope.launch { refreshLibrary() }
             Route.Local -> scope.launch { refreshLocal() }
             Route.Settings -> Unit
@@ -607,10 +707,12 @@ class AppViewModel(private val graph: AppGraph) {
                 refreshImportHistory()
             }
             Route.SpotifyAccount -> Unit
+            Route.Admin -> refreshDeveloperChoiceAdmin(force = true)
             Route.Search -> Unit
             is Route.AlbumRoute -> loadAlbum(route.id)
             is Route.ArtistRoute -> loadArtist(route.id)
             is Route.PlaylistRoute -> loadPlaylist(route.id)
+            is Route.DeveloperChoiceRoute -> loadDeveloperChoice(route.id)
         }
     }
 
@@ -678,6 +780,7 @@ class AppViewModel(private val graph: AppGraph) {
     fun openLocal() = navigate(Route.Local)
     fun openSettings() = navigate(Route.Settings)
     fun openAccount() = navigate(Route.Account)
+    fun openAdmin() = navigate(Route.Admin)
     fun openHome() = navigate(Route.Home)
     fun openSearch() = navigate(Route.Search)
 
@@ -690,6 +793,9 @@ class AppViewModel(private val graph: AppGraph) {
 
         homeJob?.cancel()
         homeJob = scope.launch {
+            // The public shelf is fetched independently so a slow catalog never
+            // delays Developer's Choice, and a shelf failure never blanks Home.
+            launch { runCatching { graph.developerChoice.refresh() } }
             // Previously fetched shelves paint on the first frame; the network
             // refresh below replaces them without blanking the page.
             val cached = homeCacheWarmup.await()
@@ -697,6 +803,7 @@ class AppViewModel(private val graph: AppGraph) {
             if (cached != null) {
                 shelves = cached.discovery
                 personalShelves = cached.personal
+                mixedForYou = cached.mixed
                 indiaHits = cached.india
                 homeLoading = false
             }
@@ -749,9 +856,21 @@ class AppViewModel(private val graph: AppGraph) {
                 }
             }
 
+            val mixedTask = local?.let { snapshot ->
+                async {
+                    runCatching {
+                        loadMixedForYou(
+                            snapshot.history.map { it.track }.ifEmpty { snapshot.recent },
+                        )
+                    }.getOrNull()
+                }
+            }
+
             val discovery = discoveryTask.await()
             val india = indiaTask.await()
+            val mixed = mixedTask?.await()
             if (india != null) indiaHits = india
+            if (mixed != null) mixedForYou = mixed
             val personal = if (local != null) {
                 runCatching { loadPersonalShelves(local.activity, plan, currentMarket) }
                     .getOrDefault(emptyList())
@@ -762,13 +881,13 @@ class AppViewModel(private val graph: AppGraph) {
             if (discovery.isNotEmpty()) shelves = discovery
             if (personal.isNotEmpty()) personalShelves = personal
             homeLoading = false
-            if (shelves.isEmpty() && personalShelves.isEmpty() && indiaHits == null) {
+            if (shelves.isEmpty() && personalShelves.isEmpty() && mixedForYou == null && indiaHits == null) {
                 homeError = "The catalog did not return anything. Check your connection and try again."
             } else {
                 homeError = null
             }
 
-            if (discovery.isNotEmpty() || personal.isNotEmpty() || indiaHits != null) {
+            if (discovery.isNotEmpty() || personal.isNotEmpty() || mixedForYou != null || indiaHits != null) {
                 // Keep this small enough to decode during the first frame. The
                 // next network refresh restores the complete shelf set.
                 val payload = HomeShelfCache(
@@ -777,6 +896,9 @@ class AppViewModel(private val graph: AppGraph) {
                         shelf.copy(items = shelf.items.take(10))
                     },
                     personal = personalShelves.take(2).map { shelf ->
+                        shelf.copy(items = shelf.items.take(10))
+                    },
+                    mixed = mixedForYou?.let { shelf ->
                         shelf.copy(items = shelf.items.take(10))
                     },
                     india = indiaHits?.copy(items = indiaHits?.items.orEmpty().take(10)),
@@ -794,8 +916,13 @@ class AppViewModel(private val graph: AppGraph) {
     private suspend fun loadDiscoveryShelves(market: String, category: HomeCategory = HomeCategory.ALL): List<Shelf> = coroutineScope {
         seedShelves(market, category).map { (query, title) ->
             async {
-                val albums = runCatching { graph.catalog.shelfAlbums(query, market, 14) }
-                    .getOrDefault(emptyList())
+                val albums = runCatching {
+                    if (query == BOLLYWOOD_NOW_QUERY) {
+                        loadBollywoodRightNow(market)
+                    } else {
+                        graph.catalog.shelfAlbums(query, market, 14)
+                    }
+                }.getOrDefault(emptyList())
                 if (albums.isEmpty()) {
                     null
                 } else {
@@ -808,6 +935,35 @@ class AppViewModel(private val graph: AppGraph) {
                 }
             }
         }.awaitAll().filterNotNull()
+    }
+
+    /**
+     * "Bollywood, right now" should only contain albums and playlists with a
+     * substantial track list. Search metadata is not trusted; every candidate
+     * is checked against its real detail page before it reaches the shelf.
+     */
+    private suspend fun loadBollywoodRightNow(market: String): List<Album> {
+        val results = runCatching { graph.catalog.search(BOLLYWOOD_NOW_QUERY, market) }
+            .getOrNull() ?: return emptyList()
+        val candidates = (results.albums + results.playlists).distinctBy { it.id }
+        return graph.catalog.albumsWithMoreThanTracks(candidates, minExclusive = 15, market = market)
+            .take(14)
+    }
+
+    /**
+     * A signed-out "Mixed for you" shelf: one card per recent artist seed, each
+     * backed by the real RDAMVM<videoId> radio queue from YouTube Music.
+     */
+    private suspend fun loadMixedForYou(history: List<Track>): Shelf? {
+        val mixes = runCatching { graph.youtube.mixesForHistory(history) }
+            .getOrDefault(emptyList())
+        if (mixes.isEmpty()) return null
+        return Shelf(
+            id = "mixed-for-you",
+            title = "Mixed for you",
+            subtitle = "My Mix, built from your recent listening",
+            items = mixes.map { it.toMediaItem() },
+        )
     }
 
     /**
@@ -1259,6 +1415,7 @@ class AppViewModel(private val graph: AppGraph) {
                 likedAlbums = snapshot.likedAlbums
                 followedArtists = snapshot.followedArtists
                 playlistCollageArtworks = snapshot.playlistCovers
+                if (isAdmin) refreshDeveloperChoiceAdmin()
             }
         }
     }
@@ -1963,6 +2120,415 @@ class AppViewModel(private val graph: AppGraph) {
         loadPlaylist(id)
     }
 
+    // ------------------------------------------------------- developer's choice
+
+    fun refreshDeveloperChoice() {
+        scope.launch { runCatching { graph.developerChoice.refresh(force = true) } }
+    }
+
+    fun openDeveloperChoice(id: String) = navigate(Route.DeveloperChoiceRoute(id))
+
+    private fun loadDeveloperChoice(id: String) {
+        detailLoading = true
+        detailError = null
+        scope.launch {
+            val publications = runCatching { graph.developerChoice.refresh() }
+                .getOrDefault(graph.developerChoice.published.value)
+            val publication = publications.firstOrNull { it.id == id }
+            developerChoiceDetail = publication
+            detailLoading = false
+            if (publication == null) {
+                detailError = "This Developer's Choice playlist is no longer published."
+            }
+        }
+    }
+
+    /** Starts a published playlist through the existing queue and stream resolver. */
+    fun playDeveloperChoice(id: String) {
+        scope.launch {
+            val publication = developerChoiceDetail?.takeIf { it.id == id }
+                ?: runCatching { graph.developerChoice.refresh() }
+                    .getOrDefault(graph.developerChoice.published.value)
+                    .firstOrNull { it.id == id }
+            if (publication == null) {
+                showToast("That Developer's Choice playlist is no longer available")
+                return@launch
+            }
+            val tracks = publication.tracks
+            if (tracks.isEmpty()) {
+                showToast("This playlist has no playable songs")
+                return@launch
+            }
+            play(tracks.first(), tracks, publication.title)
+        }
+    }
+
+    fun playDeveloperChoice(publication: DeveloperChoicePlaylist, track: Track) {
+        if (publication.tracks.isEmpty()) return
+        play(track, publication.tracks, publication.title)
+    }
+
+    // -------------------------------------------------------------- admin mode
+
+    /** Live publication for a library playlist, used to label publish status. */
+    fun developerChoicePublicationFor(playlistId: String): DeveloperChoicePlaylist? =
+        adminPublications.firstOrNull { it.playlistId == playlistId && it.published }
+
+    fun refreshDeveloperChoiceAdmin(force: Boolean = false) {
+        if (!isAdmin) {
+            adminPublications = emptyList()
+            adminRecipients = emptyList()
+            adminAndroidDevices = emptyList()
+            adminNotificationHistory = emptyList()
+            return
+        }
+        val user = (accountState.value as? AccountState.SignedIn)?.user ?: return
+        val recentlyLoaded = adminRefreshedFor == user.id &&
+            System.currentTimeMillis() - adminRefreshedAt < 20_000
+        if (!force && recentlyLoaded) return
+        if (!force && adminRefreshJob?.isActive == true) return
+        adminRefreshJob?.cancel()
+        adminRefreshJob = scope.launch {
+            adminBusy = true
+            adminError = null
+            try {
+                reloadAdmin(graph.auth.validSession())
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                adminError = adminMessage(error)
+            } finally {
+                adminBusy = false
+            }
+        }
+    }
+
+    fun publishPlaylistToDeveloperChoice(
+        playlist: Playlist,
+        title: String,
+        description: String,
+        artworkUrl: String?,
+    ) {
+        if (!isAdmin) {
+            showToast("Administrator access required")
+            return
+        }
+        scope.launch {
+            adminPublishBusy = true
+            adminError = null
+            adminNotice = null
+            try {
+                val session = graph.auth.validSession()
+                val entries = withContext(graph.io) { graph.library.playlistTrackEntries(playlist.id) }
+                // Only public https covers travel to other devices; a local file
+                // path stays on this device and the server falls back to track art.
+                val publicArtwork = artworkUrl?.trim()?.takeIf {
+                    it.startsWith("https://") || it.startsWith("http://")
+                }
+                val result = graph.developerChoice.publish(
+                    session = session,
+                    playlist = playlist,
+                    entries = entries,
+                    title = title.ifBlank { playlist.name },
+                    description = description,
+                    artworkUrl = publicArtwork,
+                )
+                reloadAdmin(session)
+                val skipped = (playlist.trackCount - result.publishedTracks).coerceAtLeast(0)
+                adminNotice = buildString {
+                    append("Published \"${title.ifBlank { playlist.name }}\" to Developer's Choice")
+                    append(" · ${result.publishedTracks} playable")
+                    if (skipped > 0) append(", $skipped skipped")
+                }
+                showToast(adminNotice.orEmpty())
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                adminError = adminMessage(error)
+                showToast(adminError.orEmpty())
+            } finally {
+                adminPublishBusy = false
+            }
+        }
+    }
+
+    fun updateDeveloperChoicePublication(
+        publication: DeveloperChoicePlaylist,
+        title: String,
+        description: String,
+        artworkUrl: String?,
+    ) {
+        if (!isAdmin) return
+        scope.launch {
+            adminPublishBusy = true
+            adminError = null
+            try {
+                val session = graph.auth.validSession()
+                val publicArtwork = artworkUrl?.trim()?.takeIf {
+                    it.startsWith("https://") || it.startsWith("http://")
+                }
+                graph.developerChoice.update(
+                    session,
+                    publication,
+                    title.ifBlank { publication.title },
+                    description,
+                    publicArtwork,
+                )
+                reloadAdmin(session)
+                adminNotice = "Developer's Choice details saved"
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                adminError = adminMessage(error)
+            } finally {
+                adminPublishBusy = false
+            }
+        }
+    }
+
+    fun setDeveloperChoicePublished(publication: DeveloperChoicePlaylist, published: Boolean) {
+        if (!isAdmin) return
+        scope.launch {
+            adminPublishBusy = true
+            adminError = null
+            try {
+                val session = graph.auth.validSession()
+                graph.developerChoice.setPublished(session, publication, published)
+                reloadAdmin(session)
+                adminNotice = if (published) {
+                    "\"${publication.title}\" is live on Developer's Choice"
+                } else {
+                    "\"${publication.title}\" was unpublished. Your library playlist is unchanged."
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                adminError = adminMessage(error)
+            } finally {
+                adminPublishBusy = false
+            }
+        }
+    }
+
+    fun moveDeveloperChoicePublication(publication: DeveloperChoicePlaylist, delta: Int) {
+        if (!isAdmin) return
+        scope.launch {
+            adminPublishBusy = true
+            adminError = null
+            try {
+                val session = graph.auth.validSession()
+                graph.developerChoice.move(session, adminPublications, publication.id, delta)
+                reloadAdmin(session)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                adminError = adminMessage(error)
+            } finally {
+                adminPublishBusy = false
+            }
+        }
+    }
+
+    fun deleteDeveloperChoicePublication(publication: DeveloperChoicePlaylist) {
+        if (!isAdmin) return
+        scope.launch {
+            adminPublishBusy = true
+            adminError = null
+            try {
+                val session = graph.auth.validSession()
+                graph.developerChoice.remove(session, publication)
+                reloadAdmin(session)
+                adminNotice = "\"${publication.title}\" was removed from Developer's Choice"
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                adminError = adminMessage(error)
+            } finally {
+                adminPublishBusy = false
+            }
+        }
+    }
+
+    fun updateAdminNotificationTitle(value: String) {
+        adminNotificationTitle = value
+        adminError = null
+    }
+
+    fun updateAdminNotificationBody(value: String) {
+        adminNotificationBody = value
+        adminError = null
+    }
+
+    fun updateAdminNotificationRoute(value: String) {
+        adminNotificationRoute = value
+    }
+
+    fun selectAdminAudience(value: String) {
+        if (value != "all" && value != "selected") return
+        adminAudience = value
+        if (value == "all") adminSelectedRecipients = emptySet()
+    }
+
+    fun toggleAdminRecipient(userId: String) {
+        adminSelectedRecipients = if (userId in adminSelectedRecipients) {
+            adminSelectedRecipients - userId
+        } else {
+            adminSelectedRecipients + userId
+        }
+    }
+
+    fun sendAdminNotification() {
+        if (!isAdmin || adminNotificationBusy) return
+        val title = adminNotificationTitle.trim()
+        val message = adminNotificationBody.trim()
+        if (title.isEmpty() || message.isEmpty()) {
+            adminError = "Add a notification title and message."
+            return
+        }
+        if (adminAudience == "selected" && adminSelectedRecipients.isEmpty()) {
+            adminError = "Select at least one eligible account."
+            return
+        }
+        scope.launch {
+            adminNotificationBusy = true
+            adminError = null
+            adminNotice = null
+            try {
+                val session = graph.auth.validSession()
+                val summary = graph.developerChoice.sendNotification(
+                    session = session,
+                    title = title,
+                    message = message,
+                    route = adminNotificationRoute,
+                    audience = adminAudience,
+                    targetUserIds = adminSelectedRecipients.toList(),
+                )
+                adminNotificationHistory = runCatching {
+                    graph.developerChoice.notificationHistory(session)
+                }.getOrDefault(adminNotificationHistory)
+                adminNotice = when {
+                    summary.recipients == 0 -> summary.message ?: "No registered Android devices yet."
+                    summary.failed > 0 -> "Sent to ${summary.sent} of ${summary.recipients} Android devices · ${summary.failed} failed"
+                    else -> "Sent to ${summary.sent} Android ${if (summary.sent == 1) "device" else "devices"}"
+                }
+                adminNotificationTitle = ""
+                adminNotificationBody = ""
+                adminNotificationRoute = ""
+                showToast(adminNotice.orEmpty())
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                adminError = adminMessage(error)
+            } finally {
+                adminNotificationBusy = false
+            }
+        }
+    }
+
+    fun clearAdminMessages() {
+        adminError = null
+        adminNotice = null
+    }
+
+    /**
+     * A reinstall or cleared database gets a new install id. Keep only the newest
+     * report per device, and hide devices that have stopped reporting for a month.
+     */
+    private fun currentAndroidDevices(devices: List<AndroidDevice>): List<AndroidDevice> {
+        val cutoff = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+        return devices
+            .mapNotNull { device ->
+                val seenAt = device.lastSeenAt?.let(::isoToMillis) ?: return@mapNotNull null
+                if (seenAt < cutoff) null else device to seenAt
+            }
+            .groupBy { (device, _) -> device.deviceName.ifBlank { device.deviceId } }
+            .map { (_, reports) -> reports.maxByOrNull { (_, seenAt) -> seenAt }!! }
+            .sortedByDescending { (_, seenAt) -> seenAt }
+            .map { (device, _) -> device }
+    }
+
+    private suspend fun reloadAdmin(session: StoredSession) {
+        adminPublications = graph.developerChoice.loadForAdmin(session)
+        adminRecipients = runCatching { graph.developerChoice.recipients(session) }
+            .getOrDefault(adminRecipients)
+        adminAndroidDevices = runCatching { graph.developerChoice.androidDevices(session) }
+            .getOrDefault(adminAndroidDevices)
+            .let(::currentAndroidDevices)
+        adminNotificationHistory = runCatching { graph.developerChoice.notificationHistory(session) }
+            .getOrDefault(adminNotificationHistory)
+        adminRefreshedFor = session.user.id
+        adminRefreshedAt = System.currentTimeMillis()
+    }
+
+    private fun adminMessage(error: Exception): String = when (error) {
+        is DeveloperChoiceException -> error.message ?: "Admin request failed."
+        is AuthException -> error.message ?: "Sign in again to use Admin Mode."
+        else -> error.message ?: "Admin request failed."
+    }
+
+    // ----------------------------------------------------- android push tokens
+
+    /** Called by the Android FCM service on registration and token refresh. */
+    fun onFcmToken(token: String) {
+        if (token.isBlank()) return
+        scope.launch {
+            fcmToken = token
+            registerPendingFcmToken()
+        }
+    }
+
+    private fun registerPendingFcmToken() {
+        val token = fcmToken ?: return
+        val user = (accountState.value as? AccountState.SignedIn)?.user ?: return
+        val key = "${user.id}:$token"
+        if (key == registeredFcmKey || fcmRegistrationJob?.isActive == true) return
+        fcmRegistrationJob = scope.launch {
+            runCatching {
+                val session = graph.auth.validSession()
+                val deviceId = graph.sync.deviceId()
+                graph.developerChoice.registerDeviceToken(session, deviceId, token, appVersion, platformName)
+                registeredFcmKey = key
+            }
+        }
+    }
+
+    /**
+     * Reports this Android install's app version even before anyone signs in, so
+     * Admin Mode can see guest devices too. Runs once per auth state change.
+     */
+    private fun reportAndroidInstall(signedIn: Boolean) {
+        if (!platformName.startsWith("Android")) return
+        if (lastReportedAndroidInstall == signedIn) return
+        lastReportedAndroidInstall = signedIn
+        scope.launch {
+            val session = runCatching { graph.auth.validSession() }.getOrNull()
+            runCatching {
+                graph.developerChoice.registerAndroidInstall(
+                    deviceId = graph.sync.deviceId(),
+                    deviceName = platformName,
+                    appVersion = appVersion,
+                    signedIn = signedIn,
+                    accessToken = session?.accessToken,
+                )
+            }
+        }
+    }
+
+    /** Opens the screen named by a notification's `revibe_route` payload. */
+    fun openNotificationDestination(route: String?) {
+        val target = route?.trim().orEmpty()
+        when {
+            target.startsWith("developer_choice:") -> {
+                val id = target.substringAfter("developer_choice:")
+                if (id.isNotBlank()) openDeveloperChoice(id) else openHome()
+            }
+            target == "library" -> navigate(Route.Library)
+            target == "search" -> openSearch()
+            target == "account" -> openAccount()
+            else -> openHome()
+        }
+    }
+
     // --------------------------------------------------------------------- play
 
     fun play(
@@ -2544,6 +3110,8 @@ class AppViewModel(private val graph: AppGraph) {
                 accountNotice = "Signed in. Your account library will sync in the background."
                 refreshLibrary()
                 loadHome()
+                refreshDeveloperChoiceAdmin(force = true)
+                registerPendingFcmToken()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -2566,6 +3134,8 @@ class AppViewModel(private val graph: AppGraph) {
                 accountNotice = "Signed in with Google. Your account library will sync in the background."
                 refreshLibrary()
                 loadHome()
+                refreshDeveloperChoiceAdmin(force = true)
+                registerPendingFcmToken()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -2619,6 +3189,12 @@ class AppViewModel(private val graph: AppGraph) {
             runCatching { graph.auth.signOut() }
                 .onFailure { authError = accountError(it) }
                 .onSuccess { accountNotice = "Signed out. Your local library remains on this device." }
+            adminPublications = emptyList()
+            adminRecipients = emptyList()
+            adminAndroidDevices = emptyList()
+            adminNotificationHistory = emptyList()
+            adminRefreshedFor = null
+            registeredFcmKey = null
             authBusy = false
         }
     }

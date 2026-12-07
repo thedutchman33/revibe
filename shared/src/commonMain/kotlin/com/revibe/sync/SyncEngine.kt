@@ -114,6 +114,9 @@ class SyncEngine(
         scope.launch { syncNow() }
     }
 
+    /** Stable installation id, reused to associate Android FCM tokens with this device. */
+    suspend fun deviceId(): String = store.deviceId()
+
     /**
      * Binds this SQLite library to the signed-in account. A false result means
      * the library already belongs to another account; the caller must not keep
