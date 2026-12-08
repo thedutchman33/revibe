@@ -102,10 +102,11 @@ sent with `Cache-Control: no-store` because the answer depends on the reported
 - Changing the policy needs no APK and no deployment: update the row (dashboard,
   SQL editor or an authenticated admin session). The next check uses it.
 
-## Deployment steps (not executed)
+## Deployment steps (executed 2026-12-08)
 
 The project has no migration ledger; migrations are applied explicitly and
-verified afterwards.
+verified afterwards. The steps below were run once for Supabase project
+`gvwcgewdyflumqbajwvm`, and the policy row is now enabled (see *Current state*).
 
 ```bash
 # 1. Apply the table and seed row.
@@ -226,6 +227,20 @@ production users without achieving the goal.
 - The endpoint never returns release-manifest Windows fields, credentials or
   database errors.
 
+## Current state (2026-12-08)
+
+- Migration applied; `public.app_update_policy` exists with RLS on, `anon`
+  denied, and `service_role` granted only `select`.
+- `android-version-check` is deployed with `--no-verify-jwt`.
+- The published release is **1.8.0** (versionCode 10800), not 1.7.3: the release
+  workflow auto-increments the minor version for `feat:` commits, so the two
+  feature commits since v1.7.2 produced 1.8.0. The gate ships in that build.
+- Policy row: `enabled = true`, minimum 10703 / `1.7.3`, latest 10800 / `1.8.0`,
+  APK URL and SHA-256 `ee2aa4fb…` taken from the release's `SHA256SUMS.txt`.
+- Live checks: versionCode 10702 answers `updateRequired: true`; 10703 and
+  10800 answer `false`. The released 1.8.0 APK installs over 1.7.3 and opens
+  straight to Home.
+
 ## Tests run
 
 - `node --test supabase/functions/android-version-check/policy_test.ts` — 7
@@ -235,10 +250,26 @@ production users without achieving the goal.
 - `./gradlew :shared:desktopTest --tests "com.revibe.update.*"` — passes,
   including 8 new merge tests and the existing 29 update-service tests.
 - `./gradlew :androidApp:compileDebugKotlin` — passes after the client wiring.
-- Earlier device checks still stand: a 1.7.2 release build showed the blocking
-  gate (required versionCode 10703, Back ignored, gate restored after
-  force-stop), and 1.7.3 opened Home normally.
+- Full suites on 2026-12-08: `:shared:desktopTest` 285 tests / 0 failures / 4
+  live-service skips, `:androidApp:testDebugUnitTest`, `assembleDebug`,
+  `assembleRelease` (with `lintVitalRelease`) and `:desktopApp:compileKotlinDesktop`
+  all pass.
+- Hosted endpoint, verified with curl and no credentials: valid guest requests
+  answer 200; 10702 answers `updateRequired: true` while 10703 and 10800 answer
+  `false`; bad input answers 400, `DELETE` answers 405, a >4 KiB body answers
+  413, and `platform: windows` returns the stable shape with nulls.
+- Release `v1.8.0` published: the APK is `versionCode` 10800 signed with the
+  existing release certificate, its SHA-256 matches `SHA256SUMS.txt` and the
+  manifest's `androidSha256`, and `minimumVersionCode` is still 10703.
+- Device (Realme RMX3660, Android 16): the released 1.8.0 APK installs over
+  1.7.3 with data preserved and opens to Home both before and after the policy
+  was enabled.
+- Earlier gate checks still stand: a test build carried the blocking screen
+  (required versionCode 10703, Back ignored, gate restored after force-stop).
 
-Not run: hosted endpoint calls (migration and function are undeployed), the
-1.7.2 → 1.7.3 in-app install (1.7.3 is unpublished), and a fresh admin/FCM
-regression pass. No production policy was changed.
+Not run: the real 1.7.2 install on the test device (Android refuses a version
+code downgrade, and clearing it would wipe the account's local library), so the
+dismissible 1.7.2 dialog is documented from its shipped dex rather than from a
+new device run. A gate screenshot on the released build would need the minimum
+raised above 10800, which caches permanently on the device until a newer release
+exists, so it was deliberately not done on production.
