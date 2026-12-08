@@ -47,19 +47,34 @@ data class PushNotificationRecord(
     @SerialName("recipient_count") val recipientCount: Int = 0,
     @SerialName("success_count") val successCount: Int = 0,
     @SerialName("failure_count") val failureCount: Int = 0,
+    @SerialName("last_error") val lastError: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("sent_at") val sentAt: String? = null,
 )
 
-/** An account with at least one enabled Android device. */
+/**
+ * A selectable push target: either a signed-in account (all its enabled
+ * devices) or one guest installation. Guest rows have no user id and are
+ * addressed by [deviceId]. No FCM token ever reaches the client.
+ */
 @Serializable
 data class PushRecipient(
-    @SerialName("user_id") val userId: String,
+    @SerialName("target_kind") val kind: String = "account",
+    @SerialName("user_id") val userId: String? = null,
+    @SerialName("device_id") val deviceId: String = "",
+    @SerialName("label") val label: String = "",
     val email: String = "",
     @SerialName("device_count") val deviceCount: Int = 0,
-    @SerialName("app_versions") val appVersions: List<String> = emptyList(),
+    @SerialName("app_version") val appVersion: String = "",
     @SerialName("last_seen_at") val lastSeenAt: String? = null,
-)
+) {
+    val isGuest: Boolean get() = kind == "guest"
+    val targetKey: String get() = if (isGuest) "guest:$deviceId" else "account:${userId.orEmpty()}"
+    val displayName: String get() = label.ifBlank {
+        email.ifBlank { if (isGuest) "Guest device" else userId.orEmpty() }
+    }
+    val canReceive: Boolean get() = if (isGuest) deviceId.isNotBlank() else !userId.isNullOrBlank()
+}
 
 /** One Android install reported to Admin Mode, signed in or guest. */
 @Serializable

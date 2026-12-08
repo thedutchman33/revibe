@@ -59,6 +59,8 @@ data class PlayerState(
     val repeat: RepeatMode = RepeatMode.OFF,
     val error: String? = null,
     val contextName: String = "",
+    /** Category of the collection that started the queue, for analytics only. */
+    val contextSource: String = "unknown",
     val autoplayEnabled: Boolean = true,
     val autoplayState: AutoplayState = AutoplayState.IDLE,
     val autoplayMessage: String? = null,

@@ -119,6 +119,16 @@ class DeveloperChoiceRepository(
         api.registerDeviceToken(session, deviceId, token, appVersion, deviceName)
     }
 
+    /** Guest registration needs no session; the device id scopes the token. */
+    suspend fun registerGuestDeviceToken(
+        deviceId: String,
+        token: String,
+        appVersion: String,
+        deviceName: String,
+    ) {
+        api.registerGuestDeviceToken(deviceId, token, appVersion, deviceName)
+    }
+
     /** Presence ping for every Android install, including signed-out guests. */
     suspend fun registerAndroidInstall(
         deviceId: String,
@@ -141,13 +151,25 @@ class DeveloperChoiceRepository(
         route: String,
         audience: String,
         targetUserIds: List<String>,
+        targetDeviceIds: List<String>,
     ): DeliverySummary {
-        val id = api.createNotification(session, title, message, route, audience, targetUserIds)
+        val id = api.createNotification(
+            session,
+            title,
+            message,
+            route,
+            audience,
+            targetUserIds,
+            targetDeviceIds,
+        )
         return api.deliverNotification(session, id)
     }
 
     suspend fun notificationHistory(session: StoredSession): List<PushNotificationRecord> =
         api.notificationHistory(session)
+
+    suspend fun clearNotificationHistory(session: StoredSession): Int =
+        api.clearNotificationHistory(session)
 
     var lastError: String? = null
         private set

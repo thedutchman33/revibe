@@ -46,7 +46,11 @@ class MainActivity : ComponentActivity() {
 
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { /* Playback works without the notification; Android just hides it. */ }
+    ) { granted ->
+        // A guest becomes reachable only after Android can actually show the
+        // notification, so registration is retried on a grant.
+        if (granted) (application as RevibeApplication).registerPushToken()
+    }
 
     private val mediaPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -92,6 +96,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        val app = application as RevibeApplication
+        // The user may have enabled notifications in system settings.
+        app.registerPushToken()
+        // Record the first destination once the Activity is actually foreground.
+        app.viewModel.trackCurrentScreen()
         if (!leftForBrowser) return
         leftForBrowser = false
         // The deep link arrives just before this resume; give it a moment so a

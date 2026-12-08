@@ -14,6 +14,9 @@ class RevibeMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
         super.onNewToken(token)
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_TOKEN, token).apply()
+        // If permission is missing, the token stays cached until the app is
+        // opened and the user grants notification access.
+        if (!RevibePush.canPost(this)) return
         (application as? RevibeApplication)?.viewModel?.onFcmToken(token)
     }
 

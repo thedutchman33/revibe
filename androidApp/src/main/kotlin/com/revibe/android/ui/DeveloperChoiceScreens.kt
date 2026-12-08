@@ -1,5 +1,6 @@
 package com.revibe.android.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,8 +25,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ArrowDropUp
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
@@ -57,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revibe.account.AccountState
+import com.revibe.analytics.AnalyticsSources
 import com.revibe.developers.AndroidDevice
 import com.revibe.developers.DeveloperChoicePlaylist
 import com.revibe.developers.PushNotificationRecord
@@ -148,7 +155,14 @@ fun DeveloperChoiceScreen(vm: AppViewModel) {
                                 }
                                 ActionIcon(Icons.Rounded.Shuffle, "Shuffle") {
                                     val queue = detail.tracks.shuffled()
-                                    if (queue.isNotEmpty()) vm.play(queue.first(), queue, detail.title)
+                                    if (queue.isNotEmpty()) {
+                                        vm.play(
+                                            queue.first(),
+                                            queue,
+                                            detail.title,
+                                            source = AnalyticsSources.DEVELOPER_CHOICE,
+                                        )
+                                    }
                                 }
                                 PlayCircle(
                                     playing = isCurrent && player.isPlaying,
@@ -188,15 +202,46 @@ private fun totalDurationLabel(ms: Long): String {
     return if (hours > 0) "${hours}h ${remainder}min" else "${minutes}min"
 }
 
+private enum class AdminPane(
+    val title: String,
+    val subtitle: String,
+) {
+    HOME("Admin tools", "Choose a section to manage ReVibe."),
+    DEVELOPER_CHOICE("Developer's Choice", "Publish, edit and order the homepage shelf."),
+    NOTIFICATIONS("Android notifications", "Send to every install, or choose accounts and guests."),
+    DEVICES("Installed devices", "Every install that has reported to ReVibe."),
+    HISTORY("Delivery history", "Per-device results from the send function."),
+}
+
+private enum class DeviceFilter(val label: String) {
+    ALL("All"),
+    SIGNED_IN("Signed in"),
+    GUEST("Guest"),
+}
+
 @Composable
 fun AdminScreen(vm: AppViewModel) {
     val account by vm.accountState.collectAsStateSafe()
     val user = (account as? AccountState.SignedIn)?.user
+    var pane by remember { mutableStateOf(AdminPane.HOME) }
     var editing by remember { mutableStateOf<DeveloperChoicePlaylist?>(null) }
     var deleting by remember { mutableStateOf<DeveloperChoicePlaylist?>(null) }
+    var deviceFilter by remember { mutableStateOf(DeviceFilter.ALL) }
+    var confirmClearHistory by remember { mutableStateOf(false) }
+
+    if (pane != AdminPane.HOME) {
+        BackHandler { pane = AdminPane.HOME }
+    }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        DetailTopBar("Admin Mode", vm::goBack)
+        // The bar keeps the section name out of the way; the page header below
+        // carries the current section, so the title never appears twice.
+        DetailTopBar(
+            title = "Admin Mode",
+            onBack = {
+                if (pane == AdminPane.HOME) vm.goBack() else pane = AdminPane.HOME
+            },
+        )
         if (user?.isAdmin != true) {
             EmptyState(
                 "Administrator access required",
@@ -212,30 +257,8 @@ fun AdminScreen(vm: AppViewModel) {
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item("admin-identity") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "Admin Mode",
-                            style = RevibeType.title.copy(fontSize = 22.sp),
-                            color = RevibeColors.TextPrimary,
-                        )
-                        Text(
-                            "${user.email} · Developer's Choice, push & devices",
-                            style = RevibeType.caption,
-                            color = RevibeColors.TextTertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    IconButton(onClick = { vm.refreshDeveloperChoiceAdmin(force = true) }, enabled = !vm.adminBusy) {
-                        if (vm.adminBusy) {
-                            CircularProgressIndicator(color = RevibeColors.Accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                        } else {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh Admin Mode", tint = RevibeColors.TextPrimary)
-                        }
-                    }
-                }
+            item("admin-page-header") {
+                AdminPageHeader(vm, user.email, pane)
             }
 
             val message = vm.adminError ?: vm.adminNotice
@@ -245,71 +268,122 @@ fun AdminScreen(vm: AppViewModel) {
                 }
             }
 
-            item("admin-publications-header") {
-                SectionHeader(
-                    "Developer's Choice",
-                    subtitle = "Shown between Recently played and India's biggest hits",
-                )
-            }
-
-            if (vm.adminPublications.isEmpty()) {
-                item("admin-publications-empty") {
-                    AdminCard(
-                        "Nothing published yet",
-                        "Open Your Library, long-press a playlist and choose Publish to Developer's Choice.",
-                    )
+            when (pane) {
+                AdminPane.HOME -> {
+                    item("admin-menu-developers-choice") {
+                        AdminMenuCard(
+                            number = 1,
+                            title = "Developer's Choice",
+                            subtitle = "${vm.adminPublications.count { it.published }} live · " +
+                                "${vm.adminPublications.size} total playlists",
+                            icon = Icons.Rounded.Star,
+                            onClick = { pane = AdminPane.DEVELOPER_CHOICE },
+                        )
+                    }
+                    item("admin-menu-notifications") {
+                        AdminMenuCard(
+                            number = 2,
+                            title = "Android notifications",
+                            subtitle = "${vm.adminRecipients.count { !it.isGuest }} accounts · " +
+                                "${vm.adminRecipients.count { it.isGuest }} guests with notifications on",
+                            icon = Icons.Rounded.Notifications,
+                            onClick = { pane = AdminPane.NOTIFICATIONS },
+                        )
+                    }
+                    item("admin-menu-devices") {
+                        AdminMenuCard(
+                            number = 3,
+                            title = "Installed devices",
+                            subtitle = "${vm.adminAndroidDevices.size} active installs · " +
+                                "all, signed in and guest",
+                            icon = Icons.Rounded.Devices,
+                            onClick = { pane = AdminPane.DEVICES },
+                        )
+                    }
+                    item("admin-menu-history") {
+                        AdminMenuCard(
+                            number = 4,
+                            title = "Delivery history",
+                            subtitle = "${vm.adminNotificationHistory.size} " +
+                                if (vm.adminNotificationHistory.size == 1) {
+                                    "send · open to review or delete"
+                                } else {
+                                    "sends · open to review or delete"
+                                },
+                            icon = Icons.Rounded.History,
+                            onClick = { pane = AdminPane.HISTORY },
+                        )
+                    }
                 }
-            } else {
-                items(vm.adminPublications, key = { it.id }) { publication ->
-                    AdminPublicationRow(
-                        vm = vm,
-                        publication = publication,
-                        busy = vm.adminPublishBusy,
-                        canMoveUp = publication.sortOrder > (vm.adminPublications.minOfOrNull { it.sortOrder } ?: 0),
-                        canMoveDown = publication.sortOrder < (vm.adminPublications.maxOfOrNull { it.sortOrder } ?: 0),
-                        onEdit = { editing = publication },
-                        onDelete = { deleting = publication },
-                        onToggle = { vm.setDeveloperChoicePublished(publication, !publication.published) },
-                        onUp = { vm.moveDeveloperChoicePublication(publication, -1) },
-                        onDown = { vm.moveDeveloperChoicePublication(publication, 1) },
-                    )
+
+                AdminPane.DEVELOPER_CHOICE -> {
+                    item("admin-publications-header") {
+                        SectionHeader(
+                            "Published shelf",
+                            subtitle = "Where each playlist sits on Home.",
+                        )
+                    }
+                    if (vm.adminPublications.isEmpty()) {
+                        item("admin-publications-empty") {
+                            AdminCard(
+                                "Nothing published yet",
+                                "Open Your Library, long-press a playlist and choose Publish to Developer's Choice.",
+                            )
+                        }
+                    } else {
+                        items(vm.adminPublications, key = { it.id }) { publication ->
+                            AdminPublicationRow(
+                                vm = vm,
+                                publication = publication,
+                                busy = vm.adminPublishBusy,
+                                canMoveUp = publication.sortOrder >
+                                    (vm.adminPublications.minOfOrNull { it.sortOrder } ?: 0),
+                                canMoveDown = publication.sortOrder <
+                                    (vm.adminPublications.maxOfOrNull { it.sortOrder } ?: 0),
+                                onEdit = { editing = publication },
+                                onDelete = { deleting = publication },
+                                onToggle = {
+                                    vm.setDeveloperChoicePublished(publication, !publication.published)
+                                },
+                                onUp = { vm.moveDeveloperChoicePublication(publication, -1) },
+                                onDown = { vm.moveDeveloperChoicePublication(publication, 1) },
+                            )
+                        }
+                    }
                 }
-            }
 
-            item("admin-notification-header") {
-                Spacer(Modifier.height(8.dp))
-                SectionHeader(
-                    "Android notifications",
-                    subtitle = "Delivered through Firebase Cloud Messaging",
-                )
-            }
-
-            item("admin-notification-composer") {
-                NotificationComposer(vm)
-            }
-
-            item("admin-devices-header") {
-                SectionHeader(
-                    "Installed devices",
-                    subtitle = "Devices running ReVibe. Inactive installs drop off after 30 days.",
-                )
-            }
-
-            item("admin-devices") {
-                AdminDevicesCard(vm)
-            }
-
-            item("admin-history-header") {
-                SectionHeader("Delivery history", subtitle = "Real results from the send function")
-            }
-
-            if (vm.adminNotificationHistory.isEmpty()) {
-                item("admin-history-empty") {
-                    AdminCard("No notifications yet", "Sent notifications and their delivery counts appear here.")
+                AdminPane.NOTIFICATIONS -> {
+                    item("admin-notification-composer") {
+                        NotificationComposer(vm)
+                    }
                 }
-            } else {
-                items(vm.adminNotificationHistory, key = { it.id }) { record ->
-                    NotificationHistoryRow(record)
+
+                AdminPane.DEVICES -> {
+                    item("admin-devices") {
+                        AdminDevicesCard(
+                            vm = vm,
+                            filter = deviceFilter,
+                            onFilter = { deviceFilter = it },
+                        )
+                    }
+                }
+
+                AdminPane.HISTORY -> {
+                    item("admin-history-header") {
+                        AdminHistoryHeader(vm, onClear = { confirmClearHistory = true })
+                    }
+                    if (vm.adminNotificationHistory.isEmpty()) {
+                        item("admin-history-empty") {
+                            AdminCard(
+                                "No notifications yet",
+                                "Sent notifications and their delivery counts appear here.",
+                            )
+                        }
+                    } else {
+                        items(vm.adminNotificationHistory, key = { it.id }) { record ->
+                            NotificationHistoryRow(record)
+                        }
+                    }
                 }
             }
         }
@@ -359,6 +433,188 @@ fun AdminScreen(vm: AppViewModel) {
                 }
             },
         )
+    }
+
+    if (confirmClearHistory) {
+        AlertDialog(
+            onDismissRequest = { if (!vm.adminHistoryClearBusy) confirmClearHistory = false },
+            containerColor = RevibeColors.SurfaceRaised,
+            title = {
+                Text("Delete delivery history?", color = RevibeColors.TextPrimary)
+            },
+            text = {
+                Text(
+                    "This permanently removes every notification record and its per-device delivery results. It does not affect the sent notifications on users' phones.",
+                    color = RevibeColors.TextSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.clearAdminNotificationHistory()
+                        confirmClearHistory = false
+                    },
+                    enabled = !vm.adminHistoryClearBusy,
+                ) {
+                    Text(
+                        if (vm.adminHistoryClearBusy) "Deleting…" else "Delete history",
+                        color = RevibeColors.Danger,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { confirmClearHistory = false },
+                    enabled = !vm.adminHistoryClearBusy,
+                ) {
+                    Text("Cancel", color = RevibeColors.TextSecondary)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun AdminPageHeader(vm: AppViewModel, email: String, pane: AdminPane) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                pane.title,
+                style = RevibeType.title.copy(fontSize = 22.sp),
+                color = RevibeColors.TextPrimary,
+            )
+            Text(
+                pane.subtitle,
+                style = RevibeType.caption,
+                color = RevibeColors.TextTertiary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "Signed in as $email",
+                style = RevibeType.caption,
+                color = RevibeColors.TextTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(
+            onClick = { vm.refreshDeveloperChoiceAdmin(force = true) },
+            enabled = !vm.adminBusy,
+        ) {
+            if (vm.adminBusy) {
+                CircularProgressIndicator(
+                    color = RevibeColors.Accent,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(20.dp),
+                )
+            } else {
+                Icon(
+                    Icons.Rounded.Refresh,
+                    contentDescription = "Refresh Admin Mode",
+                    tint = RevibeColors.TextPrimary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminMenuCard(
+    number: Int,
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(RevibeColors.SurfaceRaised)
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(28.dp)
+                .clip(RoundedCornerShape(50))
+                .background(RevibeColors.Accent.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                "$number",
+                style = RevibeType.label.copy(fontWeight = FontWeight.Bold),
+                color = RevibeColors.Accent,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        AdminIconTile(icon)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = RevibeType.bodyStrong, color = RevibeColors.TextPrimary)
+            Text(
+                subtitle,
+                style = RevibeType.caption,
+                color = RevibeColors.TextTertiary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = RevibeColors.TextTertiary,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+@Composable
+private fun AdminHistoryHeader(vm: AppViewModel, onClear: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                "${vm.adminNotificationHistory.size} " +
+                    (if (vm.adminNotificationHistory.size == 1) "send" else "sends"),
+                style = RevibeType.bodyStrong,
+                color = RevibeColors.TextPrimary,
+            )
+            Text(
+                "Deleting removes all records and their delivery details.",
+                style = RevibeType.caption,
+                color = RevibeColors.TextTertiary,
+            )
+        }
+        TextButton(
+            onClick = onClear,
+            enabled = vm.adminNotificationHistory.isNotEmpty() && !vm.adminHistoryClearBusy,
+        ) {
+            if (vm.adminHistoryClearBusy) {
+                CircularProgressIndicator(
+                    color = RevibeColors.Danger,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+            } else {
+                Icon(
+                    Icons.Rounded.Delete,
+                    contentDescription = null,
+                    tint = RevibeColors.Danger,
+                    modifier = Modifier.size(17.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                if (vm.adminHistoryClearBusy) "Deleting…" else "Delete history",
+                color = RevibeColors.Danger,
+            )
+        }
     }
 }
 
@@ -438,12 +694,6 @@ private fun AdminPublicationRow(
                     Text("Delete", color = RevibeColors.Danger)
                 }
             }
-            Text(
-                "Unpublishing keeps your library playlist.",
-                style = RevibeType.caption.copy(fontSize = 10.5.sp),
-                color = RevibeColors.TextTertiary,
-                modifier = Modifier.weight(1f),
-            )
         }
     }
 }
@@ -496,38 +746,32 @@ private fun NotificationComposer(vm: AppViewModel) {
         }
         if (vm.adminAudience == "selected") {
             Spacer(Modifier.height(8.dp))
+            val accounts = vm.adminRecipients.filterNot { it.isGuest }
+            val guests = vm.adminRecipients.filter { it.isGuest }
             if (vm.adminRecipients.isEmpty()) {
                 Text(
-                    "No eligible accounts yet. An account appears after an Android device signs in and receives a token.",
+                    "No eligible recipients yet. On the latest build, open ReVibe and allow notifications. Guests appear here without signing in.",
                     style = RevibeType.caption,
                     color = RevibeColors.TextTertiary,
                 )
             } else {
-                vm.adminRecipients.forEach { recipient ->
-                    val selected = recipient.userId in vm.adminSelectedRecipients
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (selected) RevibeColors.SurfaceActive else Color.Transparent)
-                            .clickable { vm.toggleAdminRecipient(recipient.userId) }
-                            .padding(horizontal = 8.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            recipient.email.ifBlank { recipient.userId },
-                            style = RevibeType.caption,
-                            color = RevibeColors.TextPrimary,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            "${recipient.deviceCount} ${if (recipient.deviceCount == 1) "device" else "devices"}",
-                            style = RevibeType.caption,
-                            color = if (selected) RevibeColors.Accent else RevibeColors.TextTertiary,
-                        )
-                    }
+                if (accounts.isNotEmpty()) {
+                    Text(
+                        "Signed-in accounts",
+                        style = RevibeType.caption.copy(fontWeight = FontWeight.Bold),
+                        color = RevibeColors.TextSecondary,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+                    )
+                    accounts.forEach { recipient -> AdminRecipientRow(vm, recipient) }
+                }
+                if (guests.isNotEmpty()) {
+                    Text(
+                        "Guest devices",
+                        style = RevibeType.caption.copy(fontWeight = FontWeight.Bold),
+                        color = RevibeColors.TextSecondary,
+                        modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
+                    )
+                    guests.forEach { recipient -> AdminRecipientRow(vm, recipient) }
                 }
             }
         }
@@ -562,8 +806,59 @@ private fun NotificationComposer(vm: AppViewModel) {
 }
 
 @Composable
-private fun AdminDevicesCard(vm: AppViewModel) {
-    val devices = vm.adminAndroidDevices
+private fun AdminRecipientRow(vm: AppViewModel, recipient: com.revibe.developers.PushRecipient) {
+    val selected = recipient.targetKey in vm.adminSelectedRecipients
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (selected) RevibeColors.SurfaceActive else Color.Transparent)
+            .clickable(enabled = recipient.canReceive) {
+                vm.toggleAdminRecipient(recipient.targetKey)
+            }
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                recipient.displayName,
+                style = RevibeType.caption,
+                color = RevibeColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                if (recipient.isGuest) {
+                    "Guest device · ${recipient.appVersion.ifBlank { "version unknown" }}"
+                } else {
+                    "${recipient.deviceCount} ${if (recipient.deviceCount == 1) "device" else "devices"}"
+                },
+                style = RevibeType.caption.copy(fontSize = 10.5.sp),
+                color = RevibeColors.TextTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            if (selected) "Selected" else if (recipient.isGuest) "Guest" else "Account",
+            style = RevibeType.caption,
+            color = if (selected) RevibeColors.Accent else RevibeColors.TextTertiary,
+        )
+    }
+}
+
+@Composable
+private fun AdminDevicesCard(
+    vm: AppViewModel,
+    filter: DeviceFilter,
+    onFilter: (DeviceFilter) -> Unit,
+) {
+    val all = vm.adminAndroidDevices
+    val devices = when (filter) {
+        DeviceFilter.ALL -> all
+        DeviceFilter.SIGNED_IN -> all.filter { it.signedIn }
+        DeviceFilter.GUEST -> all.filterNot { it.signedIn }
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -582,27 +877,47 @@ private fun AdminDevicesCard(vm: AppViewModel) {
                     color = RevibeColors.TextTertiary,
                 )
             }
-            if (devices.isNotEmpty()) AdminBadge("${devices.size}")
+            if (all.isNotEmpty()) AdminBadge("${all.size}")
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("All (${all.size})", filter == DeviceFilter.ALL) { onFilter(DeviceFilter.ALL) }
+            Chip(
+                "Signed in (${all.count { it.signedIn }})",
+                filter == DeviceFilter.SIGNED_IN,
+            ) { onFilter(DeviceFilter.SIGNED_IN) }
+            Chip(
+                "Guest (${all.count { !it.signedIn }})",
+                filter == DeviceFilter.GUEST,
+            ) { onFilter(DeviceFilter.GUEST) }
         }
         if (devices.isEmpty()) {
             Spacer(Modifier.height(12.dp))
             Text(
-                "No active installs yet. A device appears after it opens the app.",
+                when (filter) {
+                    DeviceFilter.ALL -> "No active installs yet. A device appears after it opens the app."
+                    DeviceFilter.SIGNED_IN -> "No signed-in installs yet."
+                    DeviceFilter.GUEST -> "No guest installs yet."
+                },
                 style = RevibeType.caption,
                 color = RevibeColors.TextTertiary,
             )
         } else {
-            val signedInGroups = devices
-                .filter { it.signedIn }
-                .groupBy { it.email.ifBlank { it.userId.orEmpty().take(8) } }
-            signedInGroups.forEach { (account, group) ->
-                AdminDeviceGroupHeader(account.ifBlank { "Signed-in account" }, group.size)
-                group.forEach { device -> AdminDeviceRow(device) }
+            if (filter != DeviceFilter.GUEST) {
+                val signedInGroups = devices
+                    .filter { it.signedIn }
+                    .groupBy { it.email.ifBlank { it.userId.orEmpty().take(8) } }
+                signedInGroups.forEach { (account, group) ->
+                    AdminDeviceGroupHeader(account.ifBlank { "Signed-in account" }, group.size)
+                    group.forEach { device -> AdminDeviceRow(device) }
+                }
             }
-            val guests = devices.filterNot { it.signedIn }
-            if (guests.isNotEmpty()) {
-                AdminDeviceGroupHeader("Guest installs", guests.size)
-                guests.forEach { device -> AdminDeviceRow(device) }
+            if (filter != DeviceFilter.SIGNED_IN) {
+                val guests = devices.filterNot { it.signedIn }
+                if (guests.isNotEmpty()) {
+                    AdminDeviceGroupHeader("Guest installs", guests.size)
+                    guests.forEach { device -> AdminDeviceRow(device) }
+                }
             }
         }
     }
@@ -793,7 +1108,7 @@ private fun NotificationHistoryRow(record: PushNotificationRecord) {
         Spacer(Modifier.height(5.dp))
         Text(
             buildString {
-                append(if (record.audience == "selected") "Selected accounts" else "All Android users")
+                append(if (record.audience == "selected") "Selected users" else "All Android users")
                 append(" · ${record.successCount} delivered")
                 if (record.failureCount > 0) append(" · ${record.failureCount} failed")
                 val stamp = record.sentAt ?: record.createdAt
@@ -802,6 +1117,17 @@ private fun NotificationHistoryRow(record: PushNotificationRecord) {
             style = RevibeType.caption.copy(fontSize = 10.5.sp),
             color = RevibeColors.TextTertiary,
         )
+        val error = record.lastError?.takeIf { it.isNotBlank() }
+        if (error != null && (record.status == "failed" || record.status == "partial")) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                error,
+                style = RevibeType.caption.copy(fontSize = 10.5.sp),
+                color = RevibeColors.Danger,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

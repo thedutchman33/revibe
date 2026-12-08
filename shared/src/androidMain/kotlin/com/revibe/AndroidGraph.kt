@@ -9,6 +9,8 @@ import com.revibe.account.AndroidOAuthLauncher
 import com.revibe.account.AndroidPasswordRecoveryStore
 import com.revibe.account.CloudConfig
 import com.revibe.account.CloudEnvironment
+import com.revibe.analytics.Analytics
+import com.revibe.analytics.NoOpAnalytics
 import com.revibe.catalog.CatalogRepository
 import com.revibe.catalog.MusicSourceManager
 import com.revibe.catalog.WikipediaArtistKnowledge
@@ -70,7 +72,11 @@ class AndroidRevibe(
  * desktop app uses. Only storage, HTTP engine, audio output, OAuth and file
  * pickers differ.
  */
-fun createAndroidRevibe(context: Context, appVersion: String): AndroidRevibe {
+fun createAndroidRevibe(
+    context: Context,
+    appVersion: String,
+    analytics: Analytics = NoOpAnalytics,
+): AndroidRevibe {
     val io = Dispatchers.IO
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -149,6 +155,7 @@ fun createAndroidRevibe(context: Context, appVersion: String): AndroidRevibe {
         resolver = streamResolver,
         autoplay = autoplay,
         initialAutoplayEnabled = settings.settings.value.autoplayEnabled,
+        analytics = analytics,
     )
     // The controller updates `current` before it calls engine.load, so the engine
     // can attach metadata to the MediaItem without another hook in shared code.
@@ -235,6 +242,7 @@ fun createAndroidRevibe(context: Context, appVersion: String): AndroidRevibe {
         dataDirectory = context.filesDir.absolutePath,
         dataReset = AndroidDataReset(context, store),
         appVersion = appVersion,
+        analytics = analytics,
     )
     return AndroidRevibe(graph, engine, store, imageLoader)
 }

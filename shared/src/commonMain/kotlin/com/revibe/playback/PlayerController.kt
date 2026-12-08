@@ -1,5 +1,14 @@
 package com.revibe.playback
 
+import com.revibe.analytics.Analytics
+import com.revibe.analytics.AnalyticsContent
+import com.revibe.analytics.AnalyticsParams
+import com.revibe.analytics.AnalyticsSources
+import com.revibe.analytics.NoOpAnalytics
+import com.revibe.analytics.trackPlaybackCompleted
+import com.revibe.analytics.trackPlaybackError
+import com.revibe.analytics.trackPlaybackSkipped
+import com.revibe.analytics.trackPlaybackStarted
 import com.revibe.library.LibraryRepository
 import com.revibe.model.Track
 import com.revibe.recommendation.AutoplayService
@@ -29,6 +38,7 @@ class PlayerController(
     private val resolver: TrackStreamResolver? = null,
     private val autoplay: AutoplayService? = null,
     initialAutoplayEnabled: Boolean = true,
+    private val analytics: Analytics = NoOpAnalytics,
 ) : PlaybackEngine.Listener {
 
     private val _state = MutableStateFlow(
@@ -51,6 +61,9 @@ class PlayerController(
     private var playRecordedEntryId: String? = null
     private var completedEntryId: String? = null
     private var skipRecordedEntryId: String? = null
+    private var analyticsStartedEntryId: String? = null
+    private var analyticsSkippedEntryId: String? = null
+    private var analyticsErrorEntryId: String? = null
     private var refillJob: Job? = null
     private var loadJob: Job? = null
     private var prefetchJob: Job? = null
@@ -73,7 +86,12 @@ class PlayerController(
 
     // ------------------------------------------------------------------ queue
 
-    fun playQueue(tracks: List<Track>, startIndex: Int = 0, contextName: String = "") {
+    fun playQueue(
+        tracks: List<Track>,
+        startIndex: Int = 0,
+        contextName: String = "",
+        contextSource: String = AnalyticsSources.UNKNOWN,
+    ) {
         val playable = tracks.filter { it.playable || (resolver != null && it.needsResolution) }
         if (playable.isEmpty()) return
         val originalIndex = startIndex.coerceIn(tracks.indices)
@@ -97,6 +115,7 @@ class PlayerController(
                 entries = entries,
                 index = index,
                 contextName = contextName,
+                contextSource = contextSource,
                 error = null,
                 autoplayState = if (it.autoplayEnabled && autoplay != null) AutoplayState.IDLE else AutoplayState.OFF,
                 autoplayMessage = null,
@@ -105,10 +124,15 @@ class PlayerController(
         loadCurrent(autoPlay = true)
     }
 
-    fun playTrack(track: Track, contextName: String = "", context: List<Track>? = null) {
+    fun playTrack(
+        track: Track,
+        contextName: String = "",
+        context: List<Track>? = null,
+        contextSource: String = AnalyticsSources.UNKNOWN,
+    ) {
         val list = context?.takeIf { it.isNotEmpty() } ?: listOf(track)
         val index = list.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-        playQueue(list, index, contextName)
+        playQueue(list, index, contextName, contextSource)
     }
 
     /**
@@ -137,6 +161,7 @@ class PlayerController(
                 shuffle = session.shuffle,
                 repeat = session.repeat,
                 contextName = session.contextName,
+                contextSource = AnalyticsSources.SESSION_RESTORE,
                 error = null,
                 autoplayMessage = null,
                 autoplayState = if (it.autoplayEnabled && autoplay != null) AutoplayState.IDLE else AutoplayState.OFF,
@@ -552,6 +577,9 @@ class PlayerController(
             playRecordedEntryId = null
             completedEntryId = null
             skipRecordedEntryId = null
+            analyticsStartedEntryId = null
+            analyticsSkippedEntryId = null
+            analyticsErrorEntryId = null
             // Android keeps the previous source until the next one is handed to
             // ExoPlayer: stopping here makes the player IDLE between every row,
             // which demotes the MediaSession foreground service and loses the
@@ -653,6 +681,19 @@ class PlayerController(
 
     private fun recordSkipIfNeeded(state: PlayerState, index: Int) {
         val entry = state.entries.getOrNull(index) ?: return
+        // Analytics counts every user skip, including very short ones; the
+        // library's skip signal stays thresholded so recommendations are not
+        // poisoned by a mistaken tap.
+        if (analyticsSkippedEntryId != entry.entryId) {
+            analyticsSkippedEntryId = entry.entryId
+            analytics.trackPlaybackSkipped(
+                source = playbackSource(entry, state),
+                contentType = contentType(entry.track),
+                positionMs = state.positionMs.coerceAtLeast(0),
+                durationMs = playbackDurationMs(entry, state),
+                listenedMs = state.positionMs.coerceAtLeast(0),
+            )
+        }
         if (skipRecordedEntryId == entry.entryId) return
         skipRecordedEntryId = entry.entryId
         val duration = if (state.durationMs > 0) state.durationMs else entry.track.durationMs
@@ -678,10 +719,46 @@ class PlayerController(
         completedEntryId = entry.entryId
         playRecordedEntryId = entry.entryId
         val playedMs = maxOf(state.positionMs, state.durationMs, entry.track.durationMs)
+        analytics.trackPlaybackCompleted(
+            source = playbackSource(entry, state),
+            contentType = contentType(entry.track),
+            durationMs = playbackDurationMs(entry, state),
+            listenedMs = playedMs,
+        )
         scope.launch {
             runCatching { library.recordCompletion(entry.track, playedMs) }
         }
     }
+
+    /**
+     * Only aggregate playback facts leave the device. Titles, artist names,
+     * provider ids and raw error messages are deliberately never reported.
+     */
+    private fun playbackSource(entry: QueueEntry, state: PlayerState): String = when (entry.origin) {
+        QueueOrigin.AUTO -> AnalyticsSources.AUTOPLAY
+        QueueOrigin.MANUAL -> AnalyticsSources.QUEUE
+        QueueOrigin.CONTEXT -> state.contextSource.ifBlank { AnalyticsSources.UNKNOWN }
+    }
+
+    private fun contentType(track: Track): String =
+        if (track.isLocal) AnalyticsContent.LOCAL_FILE else AnalyticsContent.TRACK
+
+    private fun playbackDurationMs(entry: QueueEntry, state: PlayerState): Long =
+        state.durationMs.takeIf { it > 0 } ?: entry.track.durationMs.coerceAtLeast(0)
+
+    private fun playbackErrorCategory(message: String): String {
+        val text = message.lowercase()
+        return when {
+            "expire" in text || "403" in text -> "expired_stream"
+            "network" in text || "timeout" in text || "connect" in text || "unreachable" in text -> "network"
+            "no playable" in text || "unavailable" in text || "not available" in text -> "unavailable"
+            else -> "unknown"
+        }
+    }
+
+    /** Carries only the category, never the provider URL or response text. */
+    private class PlaybackAnalyticsException(category: String) :
+        RuntimeException("Playback failed: $category")
 
     private fun resetSessionGuards() {
         currentEntryId = null
@@ -736,6 +813,21 @@ class PlayerController(
 
     override fun onPlayingChanged(isPlaying: Boolean) {
         _state.update { it.copy(isPlaying = isPlaying, isBuffering = false) }
+        if (isPlaying) logPlaybackStarted()
+    }
+
+    private fun logPlaybackStarted() {
+        val state = _state.value
+        val entry = state.entries.getOrNull(state.index) ?: return
+        if (analyticsStartedEntryId == entry.entryId) return
+        analyticsStartedEntryId = entry.entryId
+        analytics.trackPlaybackStarted(
+            source = playbackSource(entry, state),
+            contentType = contentType(entry.track),
+            durationMs = playbackDurationMs(entry, state),
+            queueSize = state.entries.size,
+            shuffle = state.shuffle,
+        )
     }
 
     override fun onBuffering(isBuffering: Boolean) {
@@ -749,13 +841,30 @@ class PlayerController(
     }
 
     override fun onError(message: String) {
-        val current = _state.value.current
+        val state = _state.value
+        val current = state.current
         // Signed YouTube URLs expire. Re-resolve once before surfacing the error.
         if (current?.needsResolution == true && resolver != null && retryUsedFor != current.id) {
             retryUsedFor = current.id
             _state.update { it.copy(isBuffering = true, error = null) }
             loadCurrent(autoPlay = true, forceRefresh = true)
             return
+        }
+        val entry = state.entries.getOrNull(state.index)
+        if (entry != null && analyticsErrorEntryId != entry.entryId) {
+            analyticsErrorEntryId = entry.entryId
+            val category = playbackErrorCategory(message)
+            val source = playbackSource(entry, state)
+            val content = contentType(entry.track)
+            analytics.trackPlaybackError(source, content, category)
+            analytics.recordNonFatal(
+                PlaybackAnalyticsException(category),
+                mapOf(
+                    AnalyticsParams.PLAYBACK_SOURCE to source,
+                    AnalyticsParams.CONTENT_TYPE to content,
+                    AnalyticsParams.ERROR_CATEGORY to category,
+                ),
+            )
         }
         _state.update { it.copy(error = message, isPlaying = false, isBuffering = false) }
     }

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Debug builds only: verifies Crashlytics with a controlled crash. -->
+    <application>
+        <receiver
+            android:name="com.revibe.android.debug.DebugCrashReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.revibe.android.debug.CRASH" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

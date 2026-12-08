@@ -219,14 +219,41 @@ class DeveloperChoiceApi(
         response.body()
     }
 
+    /** Signed-in accounts and guest devices with a live FCM token. */
     suspend fun recipients(session: StoredSession): List<PushRecipient> = guarded {
-        val response = http.post(config.restUrl("/rpc/admin_list_push_recipients")) {
+        val response = http.post(config.restUrl("/rpc/admin_list_push_targets")) {
             cloud(session)
             contentType(ContentType.Application.Json)
             setBody("{}")
         }
         ensureSuccess(response)
         response.body()
+    }
+
+    /** Registers an FCM token while signed out. The RPC is anonymous-safe. */
+    suspend fun registerGuestDeviceToken(
+        deviceId: String,
+        token: String,
+        appVersion: String,
+        deviceName: String,
+    ): Unit = guarded {
+        ensureConfigured()
+        val response = http.post(config.restUrl("/rpc/register_android_guest_device_token")) {
+            publicHeaders()
+            contentType(ContentType.Application.Json)
+            setBody(
+                json.encodeToString(
+                    GuestDeviceTokenArgs.serializer(),
+                    GuestDeviceTokenArgs(
+                        p_device_id = deviceId,
+                        p_token = token,
+                        p_app_version = appVersion,
+                        p_device_name = deviceName,
+                    ),
+                ),
+            )
+        }
+        ensureSuccess(response)
     }
 
     suspend fun createNotification(
@@ -236,6 +263,7 @@ class DeveloperChoiceApi(
         route: String?,
         audience: String,
         targetUserIds: List<String>,
+        targetDeviceIds: List<String>,
     ): String = guarded {
         val response = http.post(config.restUrl("/rpc/admin_create_notification")) {
             cloud(session)
@@ -249,6 +277,7 @@ class DeveloperChoiceApi(
                         p_route = route?.trim()?.takeIf { it.isNotEmpty() },
                         p_audience = audience,
                         p_target_user_ids = targetUserIds,
+                        p_target_device_ids = targetDeviceIds,
                     ),
                 ),
             )
@@ -287,6 +316,17 @@ class DeveloperChoiceApi(
         }
         ensureSuccess(response)
         response.body()
+    }
+
+    /** Deletes every delivery-history record; deliveries cascade server-side. */
+    suspend fun clearNotificationHistory(session: StoredSession): Int = guarded {
+        val response = http.post(config.restUrl("/rpc/admin_clear_push_history")) {
+            cloud(session)
+            contentType(ContentType.Application.Json)
+            setBody("{}")
+        }
+        ensureSuccess(response)
+        response.bodyAsText().trim().toIntOrNull() ?: 0
     }
 
     private fun ensureConfigured() {
@@ -358,6 +398,13 @@ class DeveloperChoiceApi(
         val p_device_name: String = "",
     )
 
+    @Serializable private data class GuestDeviceTokenArgs(
+        val p_device_id: String,
+        val p_token: String,
+        val p_app_version: String,
+        val p_device_name: String = "",
+    )
+
     @Serializable private data class InstallArgs(
         val p_device_id: String,
         val p_device_name: String = "",
@@ -371,6 +418,7 @@ class DeveloperChoiceApi(
         val p_route: String? = null,
         val p_audience: String = "all",
         val p_target_user_ids: List<String> = emptyList(),
+        val p_target_device_ids: List<String> = emptyList(),
     )
 
     @Serializable private data class DeliverArgs(val notification_id: String)

@@ -1,6 +1,8 @@
 package com.revibe
 
 import com.revibe.account.AuthManager
+import com.revibe.analytics.Analytics
+import com.revibe.analytics.NoOpAnalytics
 import com.revibe.catalog.CatalogRepository
 import com.revibe.developers.DeveloperChoiceRepository
 import com.revibe.image.ArtworkLoader
@@ -72,6 +74,8 @@ class AppGraph(
     val dataDirectory: String,
     val dataReset: AppDataReset,
     val appVersion: String,
+    /** Firebase on Android; [NoOpAnalytics] on desktop and in tests. */
+    val analytics: Analytics = NoOpAnalytics,
 ) {
     /** One cache-coordinated Made for You pipeline per app graph. */
     val recommendations: MadeForYouService by lazy { MadeForYouService(catalog, library) }

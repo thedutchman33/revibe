@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.revibe.account.AccountState
+import com.revibe.analytics.AnalyticsSources
 import com.revibe.model.Album
 import com.revibe.model.PlaylistTrackEntry
 import com.revibe.model.Track
@@ -332,7 +333,14 @@ fun ArtistScreen(vm: AppViewModel) {
                             track = track,
                             vm = vm,
                             playing = player.current?.id == track.id,
-                            onPlay = { vm.play(track, detail.topTracks, detail.artist.name) },
+                            onPlay = {
+                                vm.play(
+                                    track,
+                                    detail.topTracks,
+                                    detail.artist.name,
+                                    source = AnalyticsSources.ARTIST,
+                                )
+                            },
                             onMenu = { selectedTrack = track },
                         )
                     }

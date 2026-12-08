@@ -5,6 +5,7 @@ import coil3.SingletonImageLoader
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.messaging.FirebaseMessaging
+import com.revibe.android.analytics.FirebaseAnalyticsTracker
 import com.revibe.android.push.RevibeMessagingService
 import com.revibe.android.push.RevibePush
 import com.revibe.AndroidRevibe
@@ -32,7 +33,10 @@ class RevibeApplication : Application() {
         RevibePush.ensureChannel(this)
         UpdateScheduler.schedule(this)
         initializeFirebase()
-        revibe = createAndroidRevibe(this, BuildConfig.VERSION_NAME)
+        // Analytics and Crashlytics attach to the same default FirebaseApp that
+        // FCM already uses; FCM token registration and delivery stay untouched.
+        val analytics = FirebaseAnalyticsTracker(this)
+        revibe = createAndroidRevibe(this, BuildConfig.VERSION_NAME, analytics)
         // Every AsyncImage, artwork loader and Media3 notification in the process
         // resolves through this one cache and fallback chain.
         SingletonImageLoader.setSafe { revibe.imageLoader }
@@ -67,7 +71,11 @@ class RevibeApplication : Application() {
         }
     }
 
-    private fun registerPushToken() {
+    /** Re-run after the notification permission is granted or changed. */
+    fun registerPushToken() {
+        // Do not advertise a device that Android is currently blocking. Once the
+        // user grants notification access, MainActivity calls this again.
+        if (!RevibePush.canPost(this)) return
         val prefs = getSharedPreferences(RevibeMessagingService.PREFS, MODE_PRIVATE)
         // A token saved by an earlier configured build is still useful.
         prefs.getString(RevibeMessagingService.KEY_TOKEN, null)?.let(viewModel::onFcmToken)

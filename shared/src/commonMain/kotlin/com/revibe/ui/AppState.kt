@@ -6,6 +6,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.revibe.AppGraph
 import com.revibe.account.AccountState
+import com.revibe.analytics.AnalyticsSources
+import com.revibe.analytics.trackPlaylistCreated
+import com.revibe.analytics.trackSearchPerformed
+import com.revibe.analytics.trackTrackAddedToPlaylist
+import com.revibe.analytics.trackTrackLiked
 import com.revibe.imports.ImportHistoryItem
 import com.revibe.imports.ImportProgress
 import com.revibe.imports.MatchStatus
@@ -82,6 +87,23 @@ sealed interface Route {
     data class AlbumRoute(val id: String) : Route
     data class ArtistRoute(val id: String) : Route
     data class PlaylistRoute(val id: String) : Route
+}
+
+/** Stable screen labels for analytics; route ids and content stay off the wire. */
+private fun Route.screenName(): String = when (this) {
+    Route.Home -> "home"
+    Route.Search -> "search"
+    Route.Library -> "library"
+    Route.Liked -> "liked_songs"
+    Route.Local -> "local_files"
+    Route.Settings -> "settings"
+    Route.Account -> "account"
+    Route.SpotifyAccount -> "spotify_import"
+    Route.Admin -> "admin"
+    is Route.DeveloperChoiceRoute -> "developer_choice"
+    is Route.AlbumRoute -> "album"
+    is Route.ArtistRoute -> "artist"
+    is Route.PlaylistRoute -> "playlist"
 }
 
 enum class RightTab(val label: String) { NOW_PLAYING("Now playing"), LYRICS("Lyrics"), QUEUE("Queue") }
@@ -423,6 +445,8 @@ class AppViewModel(private val graph: AppGraph) {
         private set
     var adminNotificationBusy by mutableStateOf(false)
         private set
+    var adminHistoryClearBusy by mutableStateOf(false)
+        private set
     var adminError by mutableStateOf<String?>(null)
         private set
     var adminNotice by mutableStateOf<String?>(null)
@@ -458,7 +482,7 @@ class AppViewModel(private val graph: AppGraph) {
     var adminSelectedRecipients by mutableStateOf<Set<String>>(emptySet())
         private set
 
-    /** Last FCM token delivered by the Android service; registered once signed in. */
+    /** Last FCM token delivered by the Android service; guests register too. */
     var fcmToken by mutableStateOf<String?>(null)
         private set
 
@@ -545,6 +569,19 @@ class AppViewModel(private val graph: AppGraph) {
         cached
     }
 
+    private var screenTrackingReady = false
+
+    /**
+     * Firebase rejects screen_view while the process is still backgrounded,
+     * which is where Application startup runs. The Activity calls this once it
+     * is resumed, so the first destination is recorded at the right time.
+     */
+    fun trackCurrentScreen() {
+        if (screenTrackingReady) return
+        screenTrackingReady = true
+        graph.analytics.logScreenView(route.screenName())
+    }
+
     init {
         graph.updates.start()
         scope.launch {
@@ -618,7 +655,10 @@ class AppViewModel(private val graph: AppGraph) {
                         registerPendingFcmToken()
                         if (state.user.isAdmin) refreshDeveloperChoiceAdmin()
                     } else if (state is AccountState.SignedOut) {
+                        // Keep guest devices reachable after logout, and move this
+                        // device's token out of the old account.
                         registeredFcmKey = null
+                        registerPendingFcmToken()
                     }
                 }
             }
@@ -695,6 +735,9 @@ class AppViewModel(private val graph: AppGraph) {
     }
 
     private fun onRouteEntered(route: Route) {
+        // Before the first resume the event would be dropped; trackCurrentScreen
+        // records the destination that is actually on screen instead.
+        if (screenTrackingReady) graph.analytics.logScreenView(route.screenName())
         // The picker belongs to one playlist and must not follow the user elsewhere.
         if (route !is Route.PlaylistRoute || route.id != addToPlaylistPlaylistId) {
             clearAddToPlaylist()
@@ -1294,6 +1337,10 @@ class AppViewModel(private val graph: AppGraph) {
             searchResults = results
             searchLoading = false
             if (!results.isEmpty) {
+                graph.analytics.trackSearchPerformed(
+                    results.tracks.size + results.albums.size +
+                        results.artists.size + results.playlists.size,
+                )
                 recentSearches = (listOf(query) + recentSearches).distinct().take(8)
                 runCatching {
                     withContext(graph.io) { graph.library.recordSearch(query) }
@@ -1306,6 +1353,14 @@ class AppViewModel(private val graph: AppGraph) {
         } catch (error: Exception) {
             searchError = error.message ?: "Search failed."
             searchLoading = false
+            // The query never reaches Crashlytics; only the failure shape does.
+            graph.analytics.recordNonFatal(
+                RuntimeException("Search failed (${error::class.simpleName ?: "unknown"})"),
+                mapOf(
+                    "screen" to "search",
+                    "error_type" to (error::class.simpleName ?: "unknown"),
+                ),
+            )
         }
     }
 
@@ -1430,9 +1485,11 @@ class AppViewModel(private val graph: AppGraph) {
 
     fun toggleLike(track: Track) {
         scope.launch {
-            val nowLiked = withContext(graph.io) { runCatching { graph.library.toggleLike(track) }.getOrDefault(false) }
+            val result = withContext(graph.io) { runCatching { graph.library.toggleLike(track) } }
+            val nowLiked = result.getOrDefault(false)
             likedIds = if (nowLiked) likedIds + track.id else likedIds - track.id
             likedTracks = withContext(graph.io) { runCatching { graph.library.likedTracks() }.getOrDefault(likedTracks) }
+            result.onSuccess { graph.analytics.trackTrackLiked(it) }
             showToast(if (nowLiked) "Added to Liked Songs" else "Removed from Liked Songs")
         }
     }
@@ -1488,12 +1545,17 @@ class AppViewModel(private val graph: AppGraph) {
         scope.launch {
             try {
                 val playlist = withContext(graph.io) { graph.library.createPlaylist(title) }
+                var added = 0
                 detail.tracks.forEach { track ->
-                    withContext(graph.io) { runCatching { graph.library.addToPlaylist(playlist.id, track) } }
+                    val ok = withContext(graph.io) {
+                        runCatching { graph.library.addToPlaylist(playlist.id, track) }.getOrDefault(false)
+                    }
+                    if (ok) added++
                 }
                 playlists = withContext(graph.io) {
                     runCatching { graph.library.playlists() }.getOrDefault(playlists + playlist)
                 }
+                graph.analytics.trackPlaylistCreated(AnalyticsSources.CATALOG_PLAYLIST, added)
                 showToast("Saved \"${playlist.name}\" to your library")
             } catch (error: Exception) {
                 showToast("Could not save the playlist: ${error.message ?: "unknown error"}")
@@ -1509,6 +1571,7 @@ class AppViewModel(private val graph: AppGraph) {
             if (playlist != null) {
                 playlists = playlists + playlist
                 showCreatePlaylist = false
+                graph.analytics.trackPlaylistCreated(AnalyticsSources.USER, 0)
                 showToast("Created \"${playlist.name}\"")
                 navigate(Route.PlaylistRoute(playlist.id))
             } else {
@@ -1536,6 +1599,7 @@ class AppViewModel(private val graph: AppGraph) {
                     if (ok) added++
                 }
                 playlists = withContext(graph.io) { runCatching { graph.library.playlists() }.getOrDefault(playlists) }
+                graph.analytics.trackPlaylistCreated(AnalyticsSources.YOUTUBE_IMPORT, added)
                 showToast("Imported $added tracks into \"${playlist.name}\"")
                 navigate(Route.PlaylistRoute(playlist.id))
             } catch (error: Exception) {
@@ -2019,6 +2083,7 @@ class AppViewModel(private val graph: AppGraph) {
             val added = withContext(graph.io) { runCatching { graph.library.addToPlaylist(playlistId, track) }.getOrDefault(false) }
             addToPlaylistTrack = null
             refreshLibrary()
+            if (added) graph.analytics.trackTrackAddedToPlaylist()
             showToast(if (added) "Added to playlist" else "Could not add to that playlist")
         }
     }
@@ -2165,13 +2230,13 @@ class AppViewModel(private val graph: AppGraph) {
                 showToast("This playlist has no playable songs")
                 return@launch
             }
-            play(tracks.first(), tracks, publication.title)
+            play(tracks.first(), tracks, publication.title, source = AnalyticsSources.DEVELOPER_CHOICE)
         }
     }
 
     fun playDeveloperChoice(publication: DeveloperChoicePlaylist, track: Track) {
         if (publication.tracks.isEmpty()) return
-        play(track, publication.tracks, publication.title)
+        play(track, publication.tracks, publication.title, source = AnalyticsSources.DEVELOPER_CHOICE)
     }
 
     // -------------------------------------------------------------- admin mode
@@ -2375,11 +2440,11 @@ class AppViewModel(private val graph: AppGraph) {
         if (value == "all") adminSelectedRecipients = emptySet()
     }
 
-    fun toggleAdminRecipient(userId: String) {
-        adminSelectedRecipients = if (userId in adminSelectedRecipients) {
-            adminSelectedRecipients - userId
+    fun toggleAdminRecipient(targetKey: String) {
+        adminSelectedRecipients = if (targetKey in adminSelectedRecipients) {
+            adminSelectedRecipients - targetKey
         } else {
-            adminSelectedRecipients + userId
+            adminSelectedRecipients + targetKey
         }
     }
 
@@ -2391,8 +2456,11 @@ class AppViewModel(private val graph: AppGraph) {
             adminError = "Add a notification title and message."
             return
         }
-        if (adminAudience == "selected" && adminSelectedRecipients.isEmpty()) {
-            adminError = "Select at least one eligible account."
+        val selectedTargets = adminRecipients.filter {
+            it.targetKey in adminSelectedRecipients && it.canReceive
+        }
+        if (adminAudience == "selected" && selectedTargets.isEmpty()) {
+            adminError = "Select at least one eligible account or guest device."
             return
         }
         scope.launch {
@@ -2407,7 +2475,13 @@ class AppViewModel(private val graph: AppGraph) {
                     message = message,
                     route = adminNotificationRoute,
                     audience = adminAudience,
-                    targetUserIds = adminSelectedRecipients.toList(),
+                    targetUserIds = selectedTargets
+                        .filterNot { it.isGuest }
+                        .mapNotNull { it.userId },
+                    targetDeviceIds = selectedTargets
+                        .filter { it.isGuest }
+                        .map { it.deviceId }
+                        .filter { it.isNotBlank() },
                 )
                 adminNotificationHistory = runCatching {
                     graph.developerChoice.notificationHistory(session)
@@ -2416,6 +2490,11 @@ class AppViewModel(private val graph: AppGraph) {
                     summary.recipients == 0 -> summary.message ?: "No registered Android devices yet."
                     summary.failed > 0 -> "Sent to ${summary.sent} of ${summary.recipients} Android devices · ${summary.failed} failed"
                     else -> "Sent to ${summary.sent} Android ${if (summary.sent == 1) "device" else "devices"}"
+                }
+                if (summary.failed > 0) {
+                    adminError = "Delivery failed for ${summary.failed} " +
+                        "${if (summary.failed == 1) "device" else "devices"}. " +
+                        "Delivery history shows the Firebase error."
                 }
                 adminNotificationTitle = ""
                 adminNotificationBody = ""
@@ -2434,6 +2513,29 @@ class AppViewModel(private val graph: AppGraph) {
     fun clearAdminMessages() {
         adminError = null
         adminNotice = null
+    }
+
+    /** Deletes the admin-visible delivery history. The server cascades details. */
+    fun clearAdminNotificationHistory() {
+        if (!isAdmin || adminHistoryClearBusy) return
+        scope.launch {
+            adminHistoryClearBusy = true
+            adminError = null
+            adminNotice = null
+            try {
+                val session = graph.auth.validSession()
+                graph.developerChoice.clearNotificationHistory(session)
+                adminNotificationHistory = emptyList()
+                adminNotice = "Delivery history deleted"
+                showToast(adminNotice.orEmpty())
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                adminError = adminMessage(error)
+            } finally {
+                adminHistoryClearBusy = false
+            }
+        }
     }
 
     /**
@@ -2485,14 +2587,32 @@ class AppViewModel(private val graph: AppGraph) {
 
     private fun registerPendingFcmToken() {
         val token = fcmToken ?: return
-        val user = (accountState.value as? AccountState.SignedIn)?.user ?: return
-        val key = "${user.id}:$token"
-        if (key == registeredFcmKey || fcmRegistrationJob?.isActive == true) return
+        val state = accountState.value
+        if (state is AccountState.Restoring) return
+        val user = (state as? AccountState.SignedIn)?.user
+        val key = "${user?.id ?: "guest"}:$token"
+        if (key == registeredFcmKey) return
+        if (fcmRegistrationJob?.isActive == true) fcmRegistrationJob?.cancel()
         fcmRegistrationJob = scope.launch {
             runCatching {
-                val session = graph.auth.validSession()
                 val deviceId = graph.sync.deviceId()
-                graph.developerChoice.registerDeviceToken(session, deviceId, token, appVersion, platformName)
+                if (user != null) {
+                    val session = graph.auth.validSession()
+                    graph.developerChoice.registerDeviceToken(
+                        session,
+                        deviceId,
+                        token,
+                        appVersion,
+                        platformName,
+                    )
+                } else {
+                    graph.developerChoice.registerGuestDeviceToken(
+                        deviceId,
+                        token,
+                        appVersion,
+                        platformName,
+                    )
+                }
                 registeredFcmKey = key
             }
         }
@@ -2543,13 +2663,35 @@ class AppViewModel(private val graph: AppGraph) {
         contextName: String = "ReVibe",
         playlistId: String? = null,
         albumId: String? = null,
+        source: String? = null,
     ) {
         val list = context.ifEmpty { listOf(track) }
         val index = list.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         if (playlistId != null) recordPlaylistPlay(playlistId)
         playingPlaylistId = playlistId
         playingAlbumId = albumId
-        graph.player.playQueue(list, index, contextName)
+        graph.player.playQueue(
+            tracks = list,
+            startIndex = index,
+            contextName = contextName,
+            contextSource = playbackSourceFor(contextName, playlistId, albumId, source),
+        )
+    }
+
+    private fun playbackSourceFor(
+        contextName: String,
+        playlistId: String?,
+        albumId: String?,
+        explicit: String?,
+    ): String = explicit ?: when {
+        playlistId != null -> AnalyticsSources.PLAYLIST
+        albumId != null -> AnalyticsSources.ALBUM
+        contextName.equals("Search", ignoreCase = true) -> AnalyticsSources.SEARCH
+        contextName.equals("Liked Songs", ignoreCase = true) -> AnalyticsSources.LIKED_SONGS
+        contextName.equals("Local files", ignoreCase = true) -> AnalyticsSources.LOCAL_FILES
+        contextName.equals("Home", ignoreCase = true) -> AnalyticsSources.HOME
+        contextName.equals("Recently played", ignoreCase = true) -> AnalyticsSources.RECENTLY_PLAYED
+        else -> AnalyticsSources.OTHER
     }
 
     /**
@@ -2572,7 +2714,7 @@ class AppViewModel(private val graph: AppGraph) {
         if (!shuffled && playerState.value.shuffle) graph.player.toggleShuffle()
         playingPlaylistId = null
         playingAlbumId = detail.album.id
-        graph.player.playQueue(detail.tracks, 0, detail.album.title)
+        graph.player.playQueue(detail.tracks, 0, detail.album.title, AnalyticsSources.ALBUM)
     }
 
     /** Resolves an album before playing so card play buttons start audio, not a page open. */
@@ -2586,7 +2728,7 @@ class AppViewModel(private val graph: AppGraph) {
             if (playerState.value.shuffle) graph.player.toggleShuffle()
             playingPlaylistId = null
             playingAlbumId = detail.album.id
-            graph.player.playQueue(detail.tracks, 0, detail.album.title)
+            graph.player.playQueue(detail.tracks, 0, detail.album.title, AnalyticsSources.ALBUM)
         }
     }
 
@@ -2596,7 +2738,7 @@ class AppViewModel(private val graph: AppGraph) {
         if (!shuffled && playerState.value.shuffle) graph.player.toggleShuffle()
         playingPlaylistId = null
         playingAlbumId = null
-        graph.player.playQueue(likedTracks, 0, "Liked Songs")
+        graph.player.playQueue(likedTracks, 0, "Liked Songs", AnalyticsSources.LIKED_SONGS)
     }
 
     /** Starts a recent playlist from a home-card play button without leaving home. */
@@ -2624,7 +2766,7 @@ class AppViewModel(private val graph: AppGraph) {
         recordPlaylistPlay(detail.playlist.id)
         playingPlaylistId = detail.playlist.id
         playingAlbumId = null
-        graph.player.playQueue(detail.tracks, 0, detail.playlist.name)
+        graph.player.playQueue(detail.tracks, 0, detail.playlist.name, AnalyticsSources.PLAYLIST)
     }
 
     private fun recordPlaylistPlay(playlistId: String) {
@@ -2645,7 +2787,7 @@ class AppViewModel(private val graph: AppGraph) {
         if (!shuffled && playerState.value.shuffle) graph.player.toggleShuffle()
         playingPlaylistId = null
         playingAlbumId = null
-        graph.player.playQueue(tracks, 0, artistName)
+        graph.player.playQueue(tracks, 0, artistName, AnalyticsSources.ARTIST)
     }
 
     fun addToQueue(track: Track) {
@@ -2717,6 +2859,7 @@ class AppViewModel(private val graph: AppGraph) {
                 withContext(graph.io) { runCatching { graph.library.addToPlaylist(playlist.id, track) } }
             }
             refreshLibrary()
+            graph.analytics.trackPlaylistCreated(AnalyticsSources.SAVED_QUEUE, tracks.size)
             showToast("Saved ${tracks.size} tracks to \"${playlist.name}\"")
         }
     }

@@ -47,6 +47,13 @@ android {
         buildConfigField("String", "FIREBASE_API_KEY", buildConfigString(firebaseApiKey))
         buildConfigField("String", "FIREBASE_PROJECT_ID", buildConfigString(firebaseProjectId))
         buildConfigField("String", "FIREBASE_SENDER_ID", buildConfigString(firebaseSenderId))
+        // The same public resources the google-services plugin would generate.
+        // FirebaseInitProvider uses them when google_app_id exists; without the
+        // project id, Firebase Installations (and therefore Crashlytics uploads)
+        // fails even though manual FirebaseApp options are complete.
+        resValue("string", "gcm_defaultSenderId", firebaseSenderId)
+        resValue("string", "google_api_key", firebaseApiKey)
+        resValue("string", "project_id", firebaseProjectId)
     }
 
   buildTypes {
@@ -54,10 +61,21 @@ android {
         applicationIdSuffix = ".debug"
         versionNameSuffix = "-debug"
         buildConfigField("String", "FIREBASE_APP_ID", buildConfigString(firebaseDebugApplicationId))
+        // Crashlytics refuses to initialize without this resource. The Gradle
+        // plugin that normally writes it also requires google-services.json,
+        // which Revibe deliberately does not check in; write it per variant
+        // instead. Release builds are not minified, so no mapping upload is
+        // needed; use the Firebase CLI if that changes.
+        resValue("string", "com.crashlytics.android.build_id", "revibe-debug-$revibeVersion")
+        // Firebase Analytics reads this resource directly; manual FirebaseApp
+        // init alone leaves it disabled with "Missing google_app_id".
+        resValue("string", "google_app_id", firebaseDebugApplicationId)
     }
     release {
         isMinifyEnabled = false
         buildConfigField("String", "FIREBASE_APP_ID", buildConfigString(firebaseReleaseApplicationId))
+        resValue("string", "com.crashlytics.android.build_id", "revibe-release-$revibeVersion")
+        resValue("string", "google_app_id", firebaseReleaseApplicationId)
         // Signing is intentionally unset: a release AAB/APK is produced with
         // the debug keystore for local testing until a Play signing key exists.
         signingConfig = signingConfigs.getByName("debug")
@@ -72,6 +90,9 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        // AGP 9 disables variant resValues unless requested; Crashlytics needs
+        // com.crashlytics.android.build_id in each build type.
+        resValues = true
     }
 
     testOptions {
@@ -85,6 +106,33 @@ android {
             "META-INF/DEPENDENCIES",
         )
     }
+}
+
+// A release APK without these public values silently skips Firebase setup, so
+// it can never obtain an FCM token and Admin Mode shows no eligible accounts.
+// Fail the package step instead of shipping another notification-dead build.
+val missingReleaseFirebase = buildList {
+    if (firebaseReleaseApplicationId.isBlank()) add("REVIBE_FIREBASE_RELEASE_APP_ID")
+    if (firebaseApiKey.isBlank()) add("REVIBE_FIREBASE_API_KEY")
+    if (firebaseProjectId.isBlank()) add("REVIBE_FIREBASE_PROJECT_ID")
+    if (firebaseSenderId.isBlank()) add("REVIBE_FIREBASE_SENDER_ID")
+}
+val checkReleaseFirebaseConfig = tasks.register("checkReleaseFirebaseConfig") {
+    group = "verification"
+    description = "Fails when a release build is missing its public Firebase configuration."
+    doLast {
+        if (missingReleaseFirebase.isNotEmpty()) {
+            error(
+                "Release builds need Firebase configuration. Missing: " +
+                    missingReleaseFirebase.joinToString(", ") +
+                    ". Set the REVIBE_FIREBASE_* environment variables or the matching " +
+                    "gradle.properties values; without them the app cannot register for push."
+            )
+        }
+    }
+}
+tasks.matching { it.name == "packageRelease" || it.name == "packageReleaseBundle" }.configureEach {
+    dependsOn(checkReleaseFirebaseConfig)
 }
 
 
@@ -116,6 +164,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.firebase.messaging)
+    implementation(libs.firebase.analytics)
+    implementation(libs.firebase.crashlytics)
 
     testImplementation("junit:junit:4.13.2")
     testImplementation(libs.robolectric)

@@ -109,6 +109,22 @@ function serviceAccount(): ServiceAccount {
   return { project_id: projectId, client_email: clientEmail, private_key: privateKey };
 }
 
+// FCM returns 404 both for a genuinely stale token (UNREGISTERED) and for a
+// token that belongs to a different Firebase project. Only UNREGISTERED means
+// the token is dead; a project/config mismatch must not disable the row or the
+// admin's eligible-account list empties out after one failed send.
+function fcmErrorCode(text: string): string {
+  try {
+    const parsed = JSON.parse(text) as {
+      error?: { status?: string; details?: Array<{ errorCode?: string }> };
+    };
+    return parsed.error?.details?.find((detail) => detail?.errorCode)?.errorCode ??
+      parsed.error?.status ?? "";
+  } catch (_error) {
+    return text.includes("UNREGISTERED") ? "UNREGISTERED" : "";
+  }
+}
+
 async function accessToken(account: ServiceAccount): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   const header = base64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
@@ -215,18 +231,24 @@ Deno.serve(async (request) => {
       return json({ error: "This notification was already sent." }, 409);
     }
 
-    let tokenQuery = admin
+    const { data: devices, error: devicesError } = await admin
       .from("android_device_tokens")
-      .select("id,user_id,token")
+      .select("id,user_id,device_id,token")
       .eq("enabled", true)
       .eq("platform", "android");
-    if (notification.audience === "selected") {
-      tokenQuery = tokenQuery.in("user_id", notification.target_user_ids ?? []);
-    }
-    const { data: devices, error: devicesError } = await tokenQuery;
     if (devicesError) throw new Error(devicesError.message);
 
-    const recipients = devices ?? [];
+    // "Selected" can target signed-in accounts and individual guest devices.
+    // Guest rows have no user_id, so filter both target lists in process; the
+    // enabled token set is small and this keeps the PostgREST query simple.
+    const targetUsers = new Set<string>(notification.target_user_ids ?? []);
+    const targetDevices = new Set<string>(notification.target_device_ids ?? []);
+    const recipients = notification.audience === "selected"
+      ? (devices ?? []).filter((device) =>
+        (device.user_id != null && targetUsers.has(device.user_id)) ||
+        (device.user_id == null && targetDevices.has(device.device_id))
+      )
+      : (devices ?? []);
     if (recipients.length === 0) {
       await admin
         .from("push_notifications")
@@ -235,6 +257,7 @@ Deno.serve(async (request) => {
           recipient_count: 0,
           success_count: 0,
           failure_count: 0,
+          last_error: "No registered Android devices.",
           sent_at: new Date().toISOString(),
         })
         .eq("id", notification.id);
@@ -244,6 +267,12 @@ Deno.serve(async (request) => {
     // Resolve the Firebase credentials before touching the record so a missing
     // secret leaves the notification ready to retry instead of stuck sending.
     const account = serviceAccount();
+    console.log(
+      "Delivering notification",
+      notification.id,
+      "through Firebase project",
+      account.project_id,
+    );
     const bearer = await accessToken(account);
 
     await admin
@@ -256,6 +285,7 @@ Deno.serve(async (request) => {
 
     let success = 0;
     let failure = 0;
+    let firstError: string | null = null;
     const deliveries: Record<string, unknown>[] = [];
 
     for (const device of recipients) {
@@ -290,9 +320,10 @@ Deno.serve(async (request) => {
           success += 1;
         } else {
           const text = await response.text();
-          const unregistered = text.includes("UNREGISTERED") || text.includes("NOT_FOUND");
+          const unregistered = fcmErrorCode(text) === "UNREGISTERED";
           status = unregistered ? "unregistered" : "failed";
           errorText = text.slice(0, 500);
+          firstError ??= errorText;
           if (unregistered) {
             await admin
               .from("android_device_tokens")
@@ -304,6 +335,7 @@ Deno.serve(async (request) => {
       } catch (error) {
         failure += 1;
         errorText = String(error).slice(0, 500);
+        firstError ??= errorText;
       }
 
       deliveries.push({
@@ -328,13 +360,25 @@ Deno.serve(async (request) => {
         recipient_count: recipients.length,
         success_count: success,
         failure_count: failure,
+        last_error: firstError,
         sent_at: new Date().toISOString(),
       })
       .eq("id", notification.id);
 
-    return json({ sent: success, failed: failure, recipients: recipients.length });
+    return json({
+      sent: success,
+      failed: failure,
+      recipients: recipients.length,
+      error: firstError,
+    });
   } catch (error) {
     console.error("send-push failed", error);
-    return json({ error: "Push delivery failed." }, 500);
+    const detail = error instanceof Error ? error.message : "";
+    const safe = detail.startsWith("FCM_") ||
+        detail.startsWith("Google token exchange failed") ||
+        detail.startsWith("Google returned no access token")
+      ? detail
+      : "Push delivery failed.";
+    return json({ error: safe }, 500);
   }
 });

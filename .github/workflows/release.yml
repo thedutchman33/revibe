@@ -372,10 +372,22 @@ jobs:
           # Publishable (anon/publishable) values only; never a service-role key.
           REVIBE_SUPABASE_URL: ${{ secrets.REVIBE_SUPABASE_URL }}
           REVIBE_SUPABASE_ANON_KEY: ${{ secrets.REVIBE_SUPABASE_ANON_KEY }}
+          # Public Firebase Android config. Without these the release skips
+          # Firebase setup, cannot obtain an FCM token, and Admin Mode shows no
+          # eligible accounts.
+          REVIBE_FIREBASE_RELEASE_APP_ID: ${{ secrets.REVIBE_FIREBASE_RELEASE_APP_ID }}
+          REVIBE_FIREBASE_API_KEY: ${{ secrets.REVIBE_FIREBASE_API_KEY }}
+          REVIBE_FIREBASE_PROJECT_ID: ${{ secrets.REVIBE_FIREBASE_PROJECT_ID }}
+          REVIBE_FIREBASE_SENDER_ID: ${{ secrets.REVIBE_FIREBASE_SENDER_ID }}
         run: |
           set -euo pipefail
           if [ -z "$REVIBE_SUPABASE_URL" ] || [ -z "$REVIBE_SUPABASE_ANON_KEY" ]; then
             echo "::error::Add the REVIBE_SUPABASE_URL and REVIBE_SUPABASE_ANON_KEY repository secrets; the APK would otherwise ship in local mode."
+            exit 1
+          fi
+          if [ -z "$REVIBE_FIREBASE_RELEASE_APP_ID" ] || [ -z "$REVIBE_FIREBASE_API_KEY" ] || \
+             [ -z "$REVIBE_FIREBASE_PROJECT_ID" ] || [ -z "$REVIBE_FIREBASE_SENDER_ID" ]; then
+            echo "::error::Add the four REVIBE_FIREBASE_* repository secrets; the APK would otherwise ship without push registration."
             exit 1
           fi
           ./gradlew :androidApp:assembleRelease -PrevibeVersion="$VERSION" --no-daemon
