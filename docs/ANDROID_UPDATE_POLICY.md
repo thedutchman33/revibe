@@ -218,6 +218,9 @@ production users without achieving the goal.
   failure summaries.
 - Existing RLS policies and grants are untouched; the new table is admin-only
   and the migration grants nothing to `anon`.
+- The migration grants `select` on the table to `service_role` explicitly. This
+  project gives new tables no `service_role` privileges by default, and without
+  that line PostgREST rejects the function's lookup and every check answers 503.
 - APK integrity still uses the release SHA-256 (both streaming and on-disk) and
   Android's package-signature check; the server SHA is validated before use.
 - The endpoint never returns release-manifest Windows fields, credentials or

@@ -38,6 +38,12 @@ alter table public.app_update_policy enable row level security;
 revoke all on public.app_update_policy from anon, authenticated;
 grant select, insert, update on public.app_update_policy to authenticated;
 
+-- This project grants nothing on new tables to service_role by default (see
+-- 20261204000300_grant_service_role_push.sql), and the public function reads
+-- this table with the service role. Without this line every check returns 503,
+-- because PostgREST answers "permission denied for table app_update_policy".
+grant select on table public.app_update_policy to service_role;
+
 drop policy if exists "admins read update policy" on public.app_update_policy;
 create policy "admins read update policy" on public.app_update_policy
     for select to authenticated
