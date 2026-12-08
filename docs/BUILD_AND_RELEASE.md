@@ -71,6 +71,95 @@ The workflow does not commit a version bump back to `main`, so it cannot loop. F
 or install checks stop before tagging. See [AUTOMATIC_UPDATES.md](AUTOMATIC_UPDATES.md) for the
 manifest, signing policy, update handoff and manual dry-run instructions.
 
+## CI secrets and the schema drift guard
+
+Both workflows read repository secrets. None of them may contain a service-role key or a Firebase
+service-account file: only publishable values are allowed in the clients and in the workflows that
+build them.
+
+| Secret | Used by | Where it comes from |
+|---|---|---|
+| `REVIBE_SUPABASE_URL` | `release.yml` (EXE + APK) | Supabase dashboard → Project Settings → API |
+| `REVIBE_SUPABASE_ANON_KEY` | `release.yml` (EXE + APK) | Supabase dashboard → Project Settings → API (publishable/anon key) |
+| `REVIBE_FIREBASE_RELEASE_APP_ID` | `release.yml` (APK only) | Firebase console → Project settings → Your apps → Android `com.revibe.android` |
+| `REVIBE_FIREBASE_API_KEY` | `release.yml` (APK only) | Same Firebase Android app |
+| `REVIBE_FIREBASE_PROJECT_ID` | `release.yml` (APK only) | Same Firebase Android app |
+| `REVIBE_FIREBASE_SENDER_ID` | `release.yml` (APK only) | Same Firebase Android app |
+| `ANDROID_DEBUG_KEYSTORE_BASE64` | `release.yml` (APK only) | Base64 of the keystore that must sign the APK; see the signing note below |
+| `SUPABASE_ACCESS_TOKEN` | `schema-drift.yml` | Supabase dashboard → Account → Access Tokens (`sbp_…`) |
+| `SUPABASE_PROJECT_REF` | Legacy `schema-drift.yml` on `main` | `gvwcgewdyflumqbajwvm` (not secret) |
+
+`release.yml` fails the build when any Supabase or Firebase value is missing, so a published APK
+can never ship in local mode or without push registration. The Android release is signed with the
+debug keystore because the installed builds use that key; `ANDROID_DEBUG_KEYSTORE_BASE64` must stay
+in sync with the keystore used for local release builds until a dedicated release key replaces it.
+
+### Schema drift guard
+
+`.github/workflows/schema-drift.yml` runs daily at 03:00 UTC and on demand. It is a read-only guard
+against the drift that once let a privilege-escalation bug reach production: it checks that
+`public.guard_profile_role()` and its trigger exist, that `authenticated` cannot update
+`profiles.role`, `profiles.email` or `profiles.id`, that it can still update `display_name`,
+`avatar_url` and `updated_at`, that it cannot insert or delete profiles, and that anonymous callers
+cannot execute the guard or `is_admin`. The check lives in
+`supabase/checks/profile_security_invariants.sql`; it only reads catalogs and raises an exception on
+drift, so the job fails rather than reporting a false pass.
+
+The workflow reads the project ref from `project_id` in `supabase/config.toml` (it is not a secret),
+so `SUPABASE_ACCESS_TOKEN` is the only setting it needs. If the token is absent the job logs a
+warning and exits successfully instead of failing every night; a run that does execute prints the
+real query output, ending in `profile security invariants: OK`.
+
+Set or rotate the token:
+
+```bash
+# Uses the token stored by a logged-in Supabase CLI; omit the pipe to be prompted.
+gh secret set SUPABASE_ACCESS_TOKEN --repo thedutchman33/revibe < token.txt
+
+# Only needed while the pre-2026-12 workflow file is still on main.
+gh secret set SUPABASE_PROJECT_REF --repo thedutchman33/revibe --body gvwcgewdyflumqbajwvm
+```
+
+Run the guard manually:
+
+```bash
+gh workflow run schema-drift.yml --repo thedutchman33/revibe
+gh run list --workflow=schema-drift.yml --repo thedutchman33/revibe --limit 3
+```
+
+Run the same check locally after any migration that touches `profiles`, roles or grants:
+
+```bash
+npx --yes supabase@latest db query --remote=gvwcgewdyflumqbajwvm --yes \
+  --file supabase/checks/profile_security_invariants.sql
+```
+
+The token only needs the `database_read` scope for this check. If it is revoked the job fails until
+the secret is replaced, which is intended: a guard that cannot authenticate must not look green.
+
+#### Troubleshooting a failed run
+
+- **Red with `DRIFT: …`** — a control named in the message is missing or was replaced. The guard
+  only reads the deployed schema, so apply the migration that restores the trigger, function or
+  grant, confirm it landed, then re-run. Do not relax the check to match the drift.
+- **Red with an authentication error (`401`, `Invalid access token`, `Unauthorized`)** — the
+  `SUPABASE_ACCESS_TOKEN` secret is missing, revoked or lacks the `database_read` scope. Create a
+  new token in the dashboard, run `gh secret set SUPABASE_ACCESS_TOKEN`, then re-run.
+- **Green with `::warning::SUPABASE_ACCESS_TOKEN is not set`** — the job skipped instead of
+  checking. Add the secret; a skipped run is not a passing audit.
+- **Red while resolving the project ref** — `project_id` is missing from `supabase/config.toml`;
+  restore it rather than hardcoding a ref in the workflow.
+
+Re-run after applying a migration:
+
+```bash
+gh workflow run schema-drift.yml --repo thedutchman33/revibe
+gh run list --workflow=schema-drift.yml --repo thedutchman33/revibe --limit 1
+```
+
+Running the same SQL locally first (command above) surfaces a drift failure in the terminal
+instead of in the nightly job.
+
 ## Runtime layout
 
 ```

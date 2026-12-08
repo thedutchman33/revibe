@@ -30,6 +30,7 @@ class UpdateService(
     private val remindCooldownMs: Long = 24L * 60L * 60L * 1_000L,
 ) {
     private val currentVersion = SemanticVersion.parseOrNull(config.currentVersion)
+    private var installedVersionCode: Int = config.currentVersionCode
     private val initial = when {
         currentVersion == null -> UpdateState(
             phase = UpdatePhase.ERROR,
@@ -44,6 +45,7 @@ class UpdateService(
         else -> UpdateState(
             phase = UpdatePhase.IDLE,
             currentVersion = config.currentVersion,
+            policyLoaded = false,
         )
     }
     private val _state = MutableStateFlow(initial)
@@ -66,11 +68,31 @@ class UpdateService(
             val stored = runCatching { stateStore.load() }.getOrDefault(StoredUpdateState())
             rememberedSkip = stored.skippedVersion
             rememberedRemind = stored.remindAfter
-            _state.value = _state.value.copy(
+            if (config.manifestUrl.isBlank() || currentVersion == null) {
+                _state.value = _state.value.copy(
+                    lastCheckedAt = stored.lastCheckedAt.takeIf { it > 0L },
+                    policyLoaded = true,
+                )
+                return@launch
+            }
+            // Restore a cached mandatory policy before the first frame, so the app
+            // never opens for a version that is already known to be unsupported.
+            val required = minimumAboveInstalled(stored.requiredMinimumVersionCode.takeIf { it > 0 })
+            val cached = required?.let { stored.cachedMandatoryUpdate(it) }
+            _state.value = UpdateState(
+                phase = if (cached != null) UpdatePhase.AVAILABLE else UpdatePhase.IDLE,
+                currentVersion = config.currentVersion,
+                available = cached,
+                message = if (required != null) "This update is required." else null,
                 lastCheckedAt = stored.lastCheckedAt.takeIf { it > 0L },
+                notify = required != null,
+                canSkip = cached == null,
+                canRemind = cached == null,
+                requiredMinimumVersionCode = required,
+                requiredVersion = cached?.version,
+                policyLoaded = true,
             )
             recoverInstallResult()
-            if (config.manifestUrl.isBlank() || currentVersion == null) return@launch
             if (startupDelayMs > 0L) delay(startupDelayMs)
             checkForUpdates(manual = false)
             while (isActive && checkIntervalMs > 0L) {
@@ -120,24 +142,57 @@ class UpdateService(
 
             val now = clock()
             val stored = runCatching { stateStore.load() }.getOrDefault(StoredUpdateState())
-            val checked = stored.copy(lastCheckedAt = now)
-            runCatching { stateStore.save(checked) }
+            // Compare versionCodes, not names, and keep the highest policy ever
+            // seen so malformed or regressed metadata cannot unlock the app.
+            val required = minimumAboveInstalled(
+                stored.requiredMinimumVersionCode.takeIf { it > 0 },
+                manifest.minimumVersionCode?.takeIf { it > 0 },
+                _state.value.requiredMinimumVersionCode,
+            )
+            val policy = if (required == null) {
+                stored.copy(
+                    lastCheckedAt = now,
+                    requiredMinimumVersionCode = 0,
+                    mandatoryVersion = null,
+                    mandatoryDownloadUrl = null,
+                    mandatorySha256 = null,
+                    mandatoryReleaseNotes = null,
+                )
+            } else {
+                stored.copy(lastCheckedAt = now, requiredMinimumVersionCode = required)
+            }
 
             if (latest <= currentVersion) {
+                runCatching { stateStore.save(policy) }
                 _state.value = UpdateState(
                     phase = UpdatePhase.UP_TO_DATE,
                     currentVersion = config.currentVersion,
                     message = "You're on the latest version.",
                     lastCheckedAt = now,
+                    requiredMinimumVersionCode = required,
+                    requiredVersion = minimum
+                        ?.takeIf { required != null && currentVersion < it }
+                        ?.toString(),
+                    policyLoaded = true,
                 )
                 return true
             }
 
-            val available = validateAvailable(manifest, latest, minimum)
-            val mandatory = manifest.mandatory || (minimum != null && currentVersion < minimum)
+            val available = validateAvailable(manifest, latest, minimum, required)
+            val mandatory = available.mandatory
             val skipped = (stored.skippedVersion ?: rememberedSkip) == available.version
             val reminded = maxOf(stored.remindAfter, rememberedRemind) > now
             val notify = mandatory || manual || (!skipped && !reminded)
+            runCatching {
+                stateStore.save(
+                    policy.copy(
+                        mandatoryVersion = available.version.takeIf { mandatory },
+                        mandatoryDownloadUrl = available.downloadUrl.takeIf { mandatory },
+                        mandatorySha256 = available.sha256.takeIf { mandatory },
+                        mandatoryReleaseNotes = available.releaseNotes.takeIf { mandatory },
+                    ),
+                )
+            }
             _state.value = UpdateState(
                 phase = UpdatePhase.AVAILABLE,
                 currentVersion = config.currentVersion,
@@ -152,6 +207,9 @@ class UpdateService(
                 notify = notify,
                 canSkip = !mandatory,
                 canRemind = !mandatory,
+                requiredMinimumVersionCode = required,
+                requiredVersion = available.version.takeIf { mandatory },
+                policyLoaded = true,
             )
             return true
         } catch (cancelled: CancellationException) {
@@ -364,6 +422,89 @@ class UpdateService(
         }
     }
 
+    /**
+     * Rechecks the installed versionCode when Android returns to the app: the
+     * package installer can be cancelled or finish without killing this process.
+     */
+    fun onReturnedFromInstaller(versionCode: Int) {
+        refreshInstalledVersion(versionCode)
+        val current = _state.value
+        if (current.phase == UpdatePhase.INSTALLING && current.requiredMinimumVersionCode != null) {
+            _state.value = current.copy(
+                phase = UpdatePhase.AVAILABLE,
+                progress = null,
+                message = "The installer closed before finishing. This update is still required.",
+                notify = true,
+            )
+        }
+    }
+
+    /** Clears the mandatory gate once the installed code satisfies the policy. */
+    fun refreshInstalledVersion(versionCode: Int) {
+        if (versionCode <= 0) return
+        installedVersionCode = versionCode
+        val required = _state.value.requiredMinimumVersionCode ?: return
+        if (versionCode < required) return
+        _state.value = _state.value.copy(
+            phase = UpdatePhase.IDLE,
+            available = null,
+            message = null,
+            progress = null,
+            notify = false,
+            canSkip = false,
+            canRemind = false,
+            requiredMinimumVersionCode = null,
+            requiredVersion = null,
+        )
+        scope.launch {
+            val stored = runCatching { stateStore.load() }.getOrDefault(StoredUpdateState())
+            runCatching {
+                stateStore.save(
+                    stored.copy(
+                        requiredMinimumVersionCode = 0,
+                        mandatoryVersion = null,
+                        mandatoryDownloadUrl = null,
+                        mandatorySha256 = null,
+                        mandatoryReleaseNotes = null,
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Effective minimum across the build floor, cached policy and release metadata. */
+    private fun minimumAboveInstalled(vararg extra: Int?): Int? {
+        if (installedVersionCode <= 0) return null
+        val candidates = buildList {
+            add(config.minimumVersionCodeFloor)
+            extra.filterNotNull().forEach { add(it) }
+        }
+        val minimum = candidates.filter { it > 0 }.maxOrNull() ?: return null
+        return minimum.takeIf { it > installedVersionCode }
+    }
+
+    private fun StoredUpdateState.cachedMandatoryUpdate(minimum: Int): AvailableUpdate? {
+        val version = mandatoryVersion?.takeIf { it.isNotBlank() } ?: return null
+        val url = mandatoryDownloadUrl
+            ?.takeIf { it.startsWith("https://", ignoreCase = true) }
+            ?: return null
+        val sha = mandatorySha256
+            ?.trim()
+            ?.lowercase()
+            ?.takeIf { it.matches(Regex("^[0-9a-f]{64}$")) }
+            ?: return null
+        return AvailableUpdate(
+            version = version,
+            minimumVersion = null,
+            downloadUrl = url,
+            releaseNotes = mandatoryReleaseNotes.orEmpty(),
+            mandatory = true,
+            sha256 = sha,
+            publishedAt = null,
+            minimumVersionCode = minimum,
+        )
+    }
+
     fun shutdownLoop() {
         loopJob?.cancel()
         loopJob = null
@@ -374,6 +515,7 @@ class UpdateService(
         manifest: UpdateManifest,
         latest: SemanticVersion,
         minimum: SemanticVersion?,
+        minimumVersionCode: Int?,
     ): AvailableUpdate {
         val downloadUrl = manifest.downloadUrl
             ?.takeIf { it.startsWith("https://", ignoreCase = true) }
@@ -391,9 +533,11 @@ class UpdateService(
             minimumVersion = minimum?.toString(),
             downloadUrl = downloadUrl,
             releaseNotes = manifest.releaseNotes.trim(),
-            mandatory = manifest.mandatory || (minimum != null && currentVersion!! < minimum),
+            mandatory = manifest.mandatory || (minimum != null && currentVersion!! < minimum) ||
+                minimumVersionCode != null,
             sha256 = sha,
             publishedAt = manifest.publishedAt?.takeIf { it.isNotBlank() },
+            minimumVersionCode = minimumVersionCode,
         )
     }
 

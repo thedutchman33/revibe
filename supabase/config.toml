@@ -6,3 +6,9 @@ project_id = "gvwcgewdyflumqbajwvm"
 
 [auth.email]
 enable_confirmations = true
+
+# Guests that never signed in must reach the version policy, so this function
+# is public by design. It validates input, rate limits per client and exposes
+# only the columns in public.app_update_policy.
+[functions.android-version-check]
+verify_jwt = false

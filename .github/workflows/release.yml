@@ -656,6 +656,9 @@ jobs:
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           REPOSITORY: ${{ github.repository }}
+          # Android versionCode floor: 1.7.3 = 10703. Raise it only when older
+          # installs must be forced; 1.7.3+ stays on the optional update path.
+          ANDROID_MINIMUM_VERSION_CODE: 10703
         run: |
           $ErrorActionPreference = "Stop"
           $assetName = "Revibe-$env:VERSION-Setup.exe"
@@ -675,6 +678,7 @@ jobs:
           $notesPath = Join-Path $PWD "metadata/release-notes.md"
           $notes = (Get-Content -Raw -LiteralPath $notesPath).Trim()
           $downloadUrl = "https://github.com/$env:REPOSITORY/releases/download/v$env:VERSION/$assetName"
+          $androidDownloadUrl = "https://github.com/$env:REPOSITORY/releases/download/v$env:VERSION/$apkName"
           $manifest = [ordered]@{
             latestVersion = $env:VERSION
             minimumVersion = "0.0.0"
@@ -683,6 +687,11 @@ jobs:
             mandatory = $false
             sha256 = $hash
             installerType = "inno-exe"
+            # Android reads this static file instead of the GitHub REST API,
+            # whose 60 requests/hour per IP quota produced 403 rate limits.
+            androidDownloadUrl = $androidDownloadUrl
+            androidSha256 = $apkHash
+            minimumVersionCode = [int]$env:ANDROID_MINIMUM_VERSION_CODE
             publishedAt = (Get-Date).ToUniversalTime().ToString("o")
           }
           $manifestPath = Join-Path $PWD "dist/update-manifest.json"

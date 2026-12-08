@@ -29,6 +29,7 @@ documents separate tested logic from still-pending live-service work. Previous v
 | [DEPENDENCY_MATRIX.md](DEPENDENCY_MATRIX.md) | Toolchain, libraries, services, licence flags |
 | [ACCOUNT_SYNC.md](ACCOUNT_SYNC.md) | Supabase setup, account/session security, sync cycle, conflicts, tests, pending live E2E |
 | [AUTOMATIC_UPDATES.md](AUTOMATIC_UPDATES.md) | Automatic release versioning, update manifest, security, Inno EXE handoff, CI upgrade test |
+| [ANDROID_UPDATE_POLICY.md](ANDROID_UPDATE_POLICY.md) | Server-controlled minimum version, public endpoint, admin policy, offline behaviour, old-client limits |
 | [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) | Local and cloud tables, indexes, migrations, retention, sync bookkeeping |
 | [LICENSE_AND_COMPLIANCE.md](LICENSE_AND_COMPLIANCE.md) | GPL analysis, service terms, privacy, prohibited behaviour |
 | [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md) | Current stage status and exit criteria |

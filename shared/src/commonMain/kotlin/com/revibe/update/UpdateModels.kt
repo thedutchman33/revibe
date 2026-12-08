@@ -8,6 +8,11 @@ class UpdateException(message: String, cause: Throwable? = null) : Exception(mes
 data class UpdateManifest(
     val latestVersion: String,
     val minimumVersion: String? = null,
+    /**
+     * Android versionCode that may be forced. The installed code is compared
+     * directly, so a policy does not depend on parsing a version name.
+     */
+    val minimumVersionCode: Int? = null,
     val downloadUrl: String? = null,
     val releaseNotes: String = "",
     val mandatory: Boolean = false,
@@ -23,6 +28,7 @@ data class AvailableUpdate(
     val mandatory: Boolean,
     val sha256: String,
     val publishedAt: String?,
+    val minimumVersionCode: Int? = null,
 )
 
 enum class UpdatePhase {
@@ -48,6 +54,12 @@ data class UpdateState(
     val notify: Boolean = false,
     val canSkip: Boolean = false,
     val canRemind: Boolean = false,
+    /** Non-null while the installed versionCode is below the supported minimum. */
+    val requiredMinimumVersionCode: Int? = null,
+    /** Version name to display on the mandatory screen, when metadata provides one. */
+    val requiredVersion: String? = null,
+    /** False until the cached policy is read, so the Android gate cannot flash the app. */
+    val policyLoaded: Boolean = true,
 ) {
     val isBusy: Boolean
         get() = phase == UpdatePhase.CHECKING ||
@@ -61,6 +73,12 @@ data class StoredUpdateState(
     val skippedVersion: String? = null,
     val remindAfter: Long = 0L,
     val lastCheckedAt: Long = 0L,
+    /** Highest minimum versionCode seen; kept so a failed check cannot unlock the app. */
+    val requiredMinimumVersionCode: Int = 0,
+    val mandatoryVersion: String? = null,
+    val mandatoryDownloadUrl: String? = null,
+    val mandatorySha256: String? = null,
+    val mandatoryReleaseNotes: String? = null,
 )
 
 @Serializable
@@ -77,6 +95,10 @@ data class InstallResult(
 
 data class UpdateConfig(
     val currentVersion: String,
+    /** Android's installed versionCode; 0 means the platform has no code to compare. */
+    val currentVersionCode: Int = 0,
+    /** Build-level floor; the effective minimum is the largest of floor, cache and metadata. */
+    val minimumVersionCodeFloor: Int = 0,
     val manifestUrl: String,
     val publisher: String,
     val updatesDirectory: String,

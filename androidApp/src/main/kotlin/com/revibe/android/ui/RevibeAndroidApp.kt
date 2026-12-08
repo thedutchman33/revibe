@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -106,6 +108,7 @@ import com.revibe.ui.AppViewModel
 import com.revibe.ui.Route
 import com.revibe.ui.components.LyricsAutoScroll
 import com.revibe.update.UpdatePhase
+import com.revibe.update.UpdateState
 import com.revibe.ui.theme.RevibeColors
 import com.revibe.ui.theme.RevibeTheme
 import com.revibe.ui.theme.RevibeType
@@ -113,6 +116,22 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun RevibeAndroidApp(vm: AppViewModel) {
+    val update by vm.updateState.collectAsState()
+    when {
+        // The cached policy is read milliseconds after start; showing the shell
+        // here would let a blocked install reach the app for a frame.
+        !update.policyLoaded -> RevibeTheme {
+            Box(Modifier.fillMaxSize().background(RevibeColors.Base))
+        }
+        update.requiredMinimumVersionCode != null -> RevibeTheme {
+            MandatoryUpdateScreen(vm, update)
+        }
+        else -> RevibeAndroidAppContent(vm)
+    }
+}
+
+@Composable
+private fun RevibeAndroidAppContent(vm: AppViewModel) {
     RevibeTheme {
         val player by vm.playerState.collectAsState()
         var playerOpen by remember { mutableStateOf(false) }
@@ -1238,6 +1257,150 @@ private fun CreatePlaylistOptionsDialog(
             TextButton(onClick = onDismiss) { Text("Cancel", color = RevibeColors.TextSecondary) }
         },
     )
+}
+
+@Composable
+private fun MandatoryUpdateScreen(vm: AppViewModel, update: UpdateState) {
+    val available = update.available
+    val notes = available?.releaseNotes.orEmpty()
+    val busy = update.isBusy
+    BackHandler(enabled = true) { }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RevibeColors.Base)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 28.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(20.dp))
+        Box(
+            Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(RevibeColors.Accent.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Rounded.Refresh,
+                contentDescription = null,
+                tint = RevibeColors.Accent,
+                modifier = Modifier.size(30.dp),
+            )
+        }
+        Spacer(Modifier.height(20.dp))
+        Text("Update required", style = RevibeType.heading, color = RevibeColors.TextPrimary)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            when {
+                available != null ->
+                    "ReVibe ${available.version} must be installed before you can keep using the app."
+                update.requiredVersion != null ->
+                    "ReVibe ${update.requiredVersion} must be installed before you can keep using the app."
+                else -> "A newer version of ReVibe is required before you can keep using the app."
+            },
+            style = RevibeType.body,
+            color = RevibeColors.TextSecondary,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(8.dp))
+        val requiredLabel = update.requiredVersion ?: update.requiredMinimumVersionCode?.let { "versionCode $it" }
+        Text(
+            "Installed ${update.currentVersion}" +
+                if (requiredLabel != null) "  ·  required $requiredLabel" else "",
+            style = RevibeType.caption,
+            color = RevibeColors.TextTertiary,
+        )
+
+        if (notes.isNotBlank()) {
+            Spacer(Modifier.height(20.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(RevibeColors.Surface)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+            ) {
+                Text("What's new", style = RevibeType.label, color = RevibeColors.TextPrimary)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    notes.take(4_000),
+                    style = RevibeType.caption,
+                    color = RevibeColors.TextSecondary,
+                )
+            }
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+
+        val progress = update.progress
+        if (progress != null && update.phase == UpdatePhase.DOWNLOADING) {
+            Spacer(Modifier.height(16.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(RevibeColors.SurfaceRaised),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(progress.coerceIn(0f, 1f))
+                        .height(6.dp)
+                        .background(RevibeColors.Accent),
+                )
+            }
+        }
+
+        val message = update.message
+        if (message != null && update.phase in setOf(UpdatePhase.ERROR, UpdatePhase.INSTALLING)) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                message,
+                style = RevibeType.caption,
+                color = if (update.phase == UpdatePhase.ERROR) RevibeColors.Danger else RevibeColors.TextSecondary,
+                textAlign = TextAlign.Center,
+            )
+        }
+
+        Spacer(Modifier.height(18.dp))
+        Button(
+            onClick = { if (available != null) vm.installUpdate() else vm.checkForUpdates() },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = RevibeColors.Accent,
+                contentColor = RevibeColors.OnAccent,
+            ),
+        ) {
+            Text(
+                when (update.phase) {
+                    UpdatePhase.CHECKING -> "Checking for updates…"
+                    UpdatePhase.DOWNLOADING -> "Downloading…"
+                    UpdatePhase.VERIFYING -> "Verifying download…"
+                    UpdatePhase.INSTALLING -> "Installing…"
+                    else -> if (available != null) "Update now" else "Check for updates"
+                },
+            )
+        }
+        if (update.phase == UpdatePhase.ERROR) {
+            TextButton(onClick = { vm.checkForUpdates() }) {
+                Text("Check again", color = RevibeColors.TextSecondary)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "The Android installer opens to finish the update. ReVibe stays locked until it is installed.",
+            style = RevibeType.micro,
+            color = RevibeColors.TextTertiary,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(12.dp))
+    }
 }
 
 @Composable

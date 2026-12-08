@@ -14,6 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.PackageInfoCompat
 import com.revibe.account.OAuthCallbackBus
 import com.revibe.android.playback.RevibePlaybackService
 import com.revibe.android.push.RevibePush
@@ -99,6 +100,9 @@ class MainActivity : ComponentActivity() {
         val app = application as RevibeApplication
         // The user may have enabled notifications in system settings.
         app.registerPushToken()
+        // A mandatory update gate unlocks only when the installed package really
+        // satisfies the policy, including when the installer was cancelled.
+        app.viewModel.onAppResumed(installedVersionCode())
         // Record the first destination once the Activity is actually foreground.
         app.viewModel.trackCurrentScreen()
         if (!leftForBrowser) return
@@ -131,6 +135,12 @@ class MainActivity : ComponentActivity() {
         }
         OAuthCallbackBus.deliver(data)
     }
+
+    private fun installedVersionCode(): Int = runCatching {
+        PackageInfoCompat.getLongVersionCode(
+            packageManager.getPackageInfo(packageName, 0),
+        ).toInt()
+    }.getOrDefault(0)
 
     /** A notification tap carries the screen the administrator chose. */
     private fun handlePushRoute(intent: Intent?, app: RevibeApplication) {

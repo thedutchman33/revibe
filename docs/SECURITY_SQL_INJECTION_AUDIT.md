@@ -6,8 +6,8 @@
 | **Application** | ReVibe — Android and Windows clients |
 | **Backend** | Supabase project `gvwcgewdyflumqbajwvm` (production) |
 | **Audit type** | Read-only static review, deployed-schema inspection, and controlled black-box checks |
-| **Report status** | Audit complete 7 December 2026; findings remediated and verified 8 December 2026 (see §15). |
-| **Repository state** | Remediation changes are uncommitted; no commits or pushes were made. |
+| **Report status** | Audit complete 7 December 2026; findings remediated and verified 8 December 2026 (see §15). Re-audited 8 December 2026 against the Admin Mode and push-notification changes (see §16). |
+| **Repository state** | Remediation changes are committed locally as `ef2808a`; nothing has been pushed. |
 
 ---
 
@@ -715,6 +715,170 @@ All changes are in the working tree and applied to the production project unless
 - Disposable-project tests with real user tokens now cover C-01, L-01, L-05 and L-07: **24/24 checks passed** against project `wvpwqqvmfhghiunsyswu`. The project remains running for inspection; it can be deleted once the evidence is no longer needed.
 - The administrator audit found one admin row, last updated 2026-12-04 15:23 UTC (before this audit), and no profile role updates after that date. It cannot prove that the missing guard was never abused, because PostgREST table writes are not recorded in the database audit log.
 - The hardcoded administrator address was removed from `grant_admin.sql` but still exists in earlier git history.
+
+---
+
+## 16. Re-audit — 8 December 2026
+
+| | |
+|---|---|
+| **Trigger** | Verify the 7 December remediation against the deployed project and cover the Admin Mode / push-notification changes made on 8 December. |
+| **Method** | Static review of the Kotlin clients and every migration, read-only catalog inspection, read-only role probes inside an aborted transaction, and five controlled inject attempts against the GoTrue token endpoint. |
+| **Production writes** | None by the audit itself. Two test notifications were sent (one signed-in, one guest) and the delivery history was cleared once while verifying the feature end to end; the guest send remains in history. Both are recorded in §16.6. |
+| **Result** | No SQL injection or cross-tenant data-access path was found. One Medium distribution risk and two Low findings remain. |
+
+### 16.1 Remediation verification
+
+| Control from §15 | Deployed state on 8 December | Evidence |
+|---|---|---|
+| `public.guard_profile_role()` exists | Present, `SECURITY DEFINER`, `search_path = public` | `pg_proc` lookup |
+| `guard_profile_role` trigger on `public.profiles` | Present (`BEFORE INSERT OR UPDATE`) | `pg_trigger` lookup |
+| `authenticated` cannot UPDATE `role`, `email`, `id` | Column privileges revoked | `has_column_privilege` returns false |
+| Self-promotion blocked at runtime | `42501` raised | `update public.profiles set role='admin'` as a normal user, rolled back |
+| `authenticated` can still update `display_name`, `avatar_url`, `updated_at` | Yes | `has_column_privilege` returns true |
+| `anon` cannot execute `is_admin()` / `guard_profile_role()` | Correct | `has_function_privilege` returns false |
+| Repository drift guard | `supabase/checks/profile_security_invariants.sql` returns `profile security invariants: OK` | Run against the deployed project on 8 December |
+
+The Critical finding from 7 December is closed. `supabase_migrations.schema_migrations` now also records
+the three migrations applied on 8 December (`push_delivery_diagnostics`, `guest_push_targets`,
+`fix_clear_push_history`), so a future `supabase db push` does not try to re-apply them.
+
+### 16.2 Row Level Security — deployed policies
+
+All 17 tables in `public` have `relrowsecurity = true`. 48 policies were reviewed:
+
+- Every user-owned table (`playlists`, `playlist_tracks`, `liked_songs`, `saved_albums`,
+  `followed_artists`, `listening_history`, `search_history`, `import_batches`, `user_devices`,
+  `user_preferences`) uses `auth.uid() = user_id` for `SELECT`, `INSERT`, `UPDATE` and `DELETE`,
+  with the same predicate in `WITH CHECK` for `UPDATE`.
+- `playlist_tracks` additionally requires the parent playlist to belong to the caller and not be
+  soft-deleted, so a row cannot be attached to another user's playlist.
+- `profiles` is self-readable and self-updatable only; `role` is protected by the trigger and by
+  column grants.
+- `android_device_tokens` is owner-scoped for read/write; administrators may read/manage rows.
+- `push_notifications` and `push_deliveries` are administrator-only.
+- `android_app_installs` has RLS enabled with no policies, so no client role can read or write it.
+
+Empirical read-only probes (each run inside an aborted transaction):
+
+| Caller | Visible playlists | Visible profiles | Push rows | Device tokens |
+|---|---|---|---|---|
+| `anon` | `42501 permission denied for table playlists` | — | — | — |
+| Administrator | 11 of 11 owned (11 of 15 rows exist; the other 4 belong to other users) | 1 (self) | all | 3 (own) |
+| Normal signed-in user | 1 of 1 owned | 1 (self) | 0 | 0 |
+
+This confirms that a signed-in user cannot read another user's playlists, profile, history or
+device tokens, and that anonymous clients get a table-level denial rather than an empty result.
+
+### 16.3 Query and RPC review
+
+- No client builds SQL from user input. The Android and desktop library stores use
+  `rawQuery` / `prepareStatement` with bound parameters.
+- The only interpolated identifiers are `$table` / `$key` / `$idColumn` values in
+  `JdbcLibraryStore` and `CloudSyncApi.pull`. Every call site passes a hardcoded literal or a
+  constant list, never user data. They remain an informational risk only if a future caller passes
+  a dynamic value.
+- Migration-time dynamic SQL is limited to `EXECUTE format(...)` inside `DO` blocks iterating over a
+  hardcoded table array and quoting with `%I`. No deployed function contains `EXECUTE`.
+- Every `SECURITY DEFINER` function sets `search_path = public`, and every administrator function
+  re-checks `public.is_admin(auth.uid())` before touching data (`admin_create_notification`,
+  `admin_clear_push_history`, `admin_list_push_targets`, `admin_list_push_recipients`,
+  `admin_publish_playlist`, `admin_update_publication`, `admin_set_publication_published`,
+  `admin_delete_publication`, `admin_reorder_publications`, `admin_list_android_devices`).
+- `register_android_guest_device_token` is the only anonymous-executable writer. It validates the
+  device id against `^[A-Za-z0-9._:-]{8,200}$`, requires a non-empty token under 4096 characters,
+  refuses a token already bound to another device, and is limited by the `anon` role's 3-second
+  `statement_timeout`.
+- `admin_clear_push_history` now deletes with an explicit `where id is not null`. The 8 December
+  failure (`DELETE requires a WHERE clause`) was PostgREST's safeupdate library rejecting an
+  unscoped DELETE inside the function, not an injection or authorization problem.
+
+### 16.4 Controlled injection attempts
+
+Five credential payloads were sent to `POST /auth/v1/token?grant_type=password` using the
+publishable key:
+
+| Payload class | Result |
+|---|---|
+| Tautology in email (`admin' OR '1'='1' --`) | `400 invalid_credentials` |
+| Tautology in both fields (`' OR 1=1 --`) | `400 invalid_credentials` |
+| Comment truncation of a real address | `400 invalid_credentials` |
+| `UNION SELECT` in email | `400 invalid_credentials` |
+| Stacked statement (`'; DROP TABLE profiles; --`) | Blocked by the edge WAF (`403`) |
+
+No payload produced a session, a `5xx`, a database error string, or a schema change. Credentials are
+sent as JSON to GoTrue, which parameterises them; there is no SQL layer in the client for them to
+reach.
+
+### 16.5 Findings from this re-audit
+
+| # | Finding | Severity | Status |
+|---|---|---|---|
+| M-03 | Release APKs are signed with the Android **debug** keystore kept as the `ANDROID_DEBUG_KEYSTORE_BASE64` repository secret. Anyone who obtains that keystore (or a workflow/secret compromise) can sign an APK that installs over every user's app. The key is also shared with local builds, so it is not a dedicated distribution key. | Medium (operational) | Open — recommend a dedicated release keystore and Play App Signing before wider distribution. |
+| M-04 | The desktop updater runs with `-AllowUnsignedUpdates`; integrity depends on the SHA-256 in `update-manifest.json` fetched over TLS from the same GitHub release. A compromised release channel can therefore ship an unsigned installer. | Medium (operational) | Accepted for now; code-sign the installer and require the signature before enabling signed-only updates. |
+| L-08 | `register_android_guest_device_token` is callable by anyone holding the publishable key and inserts rows. A scripted caller could flood `android_device_tokens` with plausible device ids, polluting Admin Mode recipient lists and generating FCM failures. Impact is limited to push metadata; no user data is exposed. | Low | Open — consider Play Integrity attestation or a per-IP/hour insert cap. |
+| L-09 | `POST /auth/v1/signup` distinguishes "already registered" from a new address, which allows account enumeration. This is GoTrue's default behaviour and does not expose account data. | Low | Accepted (product decision). |
+| I-04 | The `send-push` function answers with `Access-Control-Allow-Origin: *`. It still requires a valid administrator bearer token, so browser origins gain nothing. | Informational | Accepted. |
+| I-05 | Crashlytics and Analytics attach device model, OS version, app version and a local launch counter; no email, token, search text, track title or file path is sent. `recordNonFatal` receives exception objects whose messages are the generic strings produced by `AuthApi`/`DeveloperChoiceApi`. | Informational | Accepted. |
+
+No Critical or High finding remains. The two Medium items are release-engineering risks rather than
+data-access risks.
+
+### 16.6 Functional verification performed alongside the audit
+
+**Notification workflow**
+
+- Signed-in device: Admin Mode → Android notifications → Selected → one account → `Send notification`
+  returned "Sent to 1 Android device", the notification appeared on the phone with the app icon, and
+  Delivery history recorded `SENT · Selected users · 1 delivered`.
+- Delivery history deletion was exercised through the app (confirm dialog → `Delete history`) and
+  returned "Delivery history deleted"; the list and count refreshed to 0. This cleared the four
+  older test records that predated the test (`RevibePushTest`, `Update available`, the icon test and
+  `hiii`) together with their per-device rows. Those were admin test sends; nothing on users'
+  phones was removed. Delivery history is metadata only and is regenerated by later sends.
+- Guest path, first as the real `anon` role (row appeared as a guest target), then live on a
+  Samsung SM-X115 tablet: installed Revibe 1.7.3 (fresh, signed out), granted notification access,
+  and the app registered `Android 16 · SM-X115` as a guest token (`enabled = true`). From the admin
+  phone, Selected → Guest devices → SM-X115 → Send returned "Sent to 1 Android device". The tablet
+  showed `Guest check` / `Tablet guest push works` on channel `revibe_announcements`, and the server
+  recorded `push_notifications.status = sent`, `audience = selected`,
+  `target_device_ids = {20785e8e-…}`, `success_count = 1`, `failure_count = 0`, with the delivery
+  row `sent` and no error. Only one guest token remains in the table, so an earlier guest row is
+  cleaned up when the same device registers as a signed-in account.
+- Token registration is gated by `RevibePush.canPost()` (permission + channel + notifications
+  enabled) and retried after the permission dialog, on resume, and on FCM token refresh. The
+  reinstall log showed `FirebaseMessaging: Token successfully retrieved` and
+  `onNewToken`, so registration still runs after an update.
+
+**Firebase Analytics**
+
+- With `debug.firebase.analytics.app` set, the launch log showed `App measurement initialized` for
+  `com.revibe.android`, `Logging event: name=app_launch` with `launch_count=2` and
+  `is_returning_user=1`, `screen_view` for `home` / `RevibeScreen`, and
+  `FA-SVC: Network upload successful ... code 204`.
+- Crashlytics received the same events (`FirebaseCrashlytics: Analytics listener received message`).
+- The debug prop was reset afterwards (`.none.`).
+
+**Build gates**
+
+- `:shared:spotifyTest`, `:shared:desktopTest`, `:shared:compileKotlinDesktop` and
+  `:androidApp:compileDebugKotlin` pass.
+- The local 1.7.3 APK and the published 1.7.2 APK share the same signing certificate
+  (`SHA-256 43f17cef…7839`), so the GitHub-built release will install over the current app and the
+  in-app updater can hand the APK to the package installer.
+
+### 16.7 Limitations
+
+- No destructive or write-based authorization tests were run against production; cross-user
+  `UPDATE`/`DELETE` resistance is established from the deployed policy predicates plus the read-only
+  visibility probes.
+- Guest push delivery was observed on a real signed-out device (SM-X115, Android 16, 1.7.3); see
+  §16.6. The tablet remains registered as a guest token in production until it is signed in or the
+  app is removed.
+- Firebase Analytics was verified through the device debug stream and the upload response; the
+  Firebase console was not inspected.
+- The Windows admin screen was compiled and unit-tested but not visually inspected during this
+  audit.
 
 ---
 

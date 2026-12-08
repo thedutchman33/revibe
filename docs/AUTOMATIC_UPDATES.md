@@ -71,12 +71,31 @@ The manifest is attached to every release:
   "mandatory": false,
   "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   "installerType": "inno-exe",
+  "androidDownloadUrl": "https://github.com/thedutchman33/revibe/releases/download/v0.10.0/Revibe-0.10.0.apk",
+  "androidSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   "publishedAt": "2026-11-27T12:00:00Z"
 }
 ```
 
 - `downloadUrl` must use HTTPS and end in `.exe` or `.msi`.
 - `sha256` is required and must be 64 hexadecimal characters.
+- `androidDownloadUrl` and `androidSha256` point at the APK shipped in the same release. The Android
+  app reads this static file instead of `api.github.com`, which allows only 60 unauthenticated
+  requests per hour per IP and answers `403 API rate limit exceeded` once that budget is gone.
+  Releases cut before 1.7.3 do not have these fields; an app on a newer version simply reports up to
+  date, while an app behind a release that lacks them shows an explicit "no Android APK" error.
+- `minimumVersionCode` is the Android `versionCode` that must be installed (1.7.3 = 10703). The app
+  compares its installed code directly, shows a blocking "Update required" screen when below, and
+  keeps the highest minimum it has seen so an offline or malformed response cannot unlock the app.
+  The value is a floor: leave it unchanged for normal releases so 1.7.3 and newer keep the optional
+  update button, and raise it only when older installs must be forced. Debug builds bypass the gate.
+- **Existing installs cannot be forced remotely.** Revibe 1.7.2 and older read the GitHub REST API
+  and hard-code `mandatory = false`; they show the optional "Update available" dialog and can
+  ignore it. Only installing 1.7.3 brings the blocking screen, so enforcement begins with that
+  build. `minimumVersionCode` in the manifest cannot reach those clients.
+- 1.7.3+ also reads the public Supabase policy endpoint, so the minimum can be raised without a
+  release. See [ANDROID_UPDATE_POLICY.md](ANDROID_UPDATE_POLICY.md) for the contract, storage,
+  authorization, offline behaviour and deployment steps.
 - `minimumVersion` forces an update when the installed version is below it.
 - `releaseNotes` is generated from the commits in the release.
 - Unknown fields are ignored.

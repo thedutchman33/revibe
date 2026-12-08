@@ -2,118 +2,220 @@ package com.revibe.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import com.revibe.RevibeBuildInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
- * Android updates come from the same GitHub releases as the desktop build, but
- * pick the `.apk` asset instead of the Windows installer. The release API is
- * read directly so a release with no Android artefact fails loudly rather than
- * downloading a Windows EXE.
+ * Android updates read the same static release manifest as the desktop app:
+ * `releases/latest/download/update-manifest.json`. The release workflow writes
+ * the APK URL and SHA-256 into it next to the Windows installer fields.
+ *
+ * The GitHub REST API this class used before allows only 60 unauthenticated
+ * requests per hour per IP address, and a shared carrier NAT or repeated
+ * retries exhausted it with `403 API rate limit exceeded`. Release assets are
+ * served from GitHub's CDN and do not use that quota, so a URL that only ever
+ * fetches this one file cannot be rate-limited the same way.
  */
 internal class AndroidUpdateManifestClient(
     private val currentVersion: String,
+    private val policyClient: AndroidServerPolicyClient? = null,
 ) : UpdateManifestClient {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
+
     override suspend fun fetch(url: String): String {
         require(url.startsWith("https://", ignoreCase = true)) { "Update checks require HTTPS." }
-        val body = httpGet(url, REPOSITORY_ACCEPT)
-        val release = Json.parseToJsonElement(body).jsonObject
-        val tag = release["tag_name"]?.jsonPrimitive?.content?.removePrefix("v")
-            ?: throw UpdateException("The latest release has no version tag.")
-        val notes = release["body"]?.jsonPrimitive?.content.orEmpty()
-        val assets = release["assets"]?.jsonArray.orEmpty().map { it.jsonObject }
+        val policy = policyClient?.fetch()
+        // GitHub Releases and Supabase fail independently: either source alone
+        // keeps a check working, and the cached policy still gates the app.
+        val release = runCatching { fetchRelease(url) }
+        val manifest = release.getOrNull() ?: policy?.toManifestOrNull()
+            ?: throw release.exceptionOrNull()
+            ?: UpdateException("Update checks are unavailable.")
+        return Json.encodeToString(UpdateManifest.serializer(), manifest.mergedWith(policy))
+    }
 
-        val apk = assets.firstOrNull { asset ->
-            val name = asset["name"]?.jsonPrimitive?.content.orEmpty()
-            name.endsWith(".apk", ignoreCase = true)
-        }
+    private fun fetchRelease(url: String): UpdateManifest {
+        val body = httpGet(url)
+        val release = runCatching { json.decodeFromString<ReleaseManifest>(body) }
+            .getOrElse { throw UpdateException("The update manifest is not valid JSON.", it) }
+        val tag = release.latestVersion.trim().removePrefix("v")
+        if (tag.isEmpty()) throw UpdateException("The update manifest has no version.")
+
+        val latest = SemanticVersion.parseOrNull(tag)
+            ?: throw UpdateException("The update manifest has an invalid version: $tag")
+        val installed = SemanticVersion.parseOrNull(currentVersion)
+            ?: throw UpdateException("This build has an invalid version number.")
+        val isNewer = latest > installed
+        val apkUrl = release.androidDownloadUrl.orEmpty().trim()
+        val apkSha = release.androidSha256.orEmpty().trim().lowercase()
         // An older or equal release needs no artefact; the service reports up to date.
-        val isNewer = runCatching {
-            SemanticVersion.parse(tag) > SemanticVersion.parse(currentVersion)
-        }.getOrDefault(false)
-        if (apk == null && isNewer) {
+        if (isNewer && (apkUrl.isBlank() || !apkSha.matches(HEX64))) {
             throw UpdateException("The latest release (v$tag) has no Android APK yet.")
         }
 
-        val downloadUrl = apk?.get("browser_download_url")?.jsonPrimitive?.content.orEmpty()
-        val sha = if (apk != null) resolveApkHash(apk, assets) else null
-        if (apk != null && sha == null) {
-            throw UpdateException("Release v$tag has no SHA-256 for its Android APK.")
-        }
-        val manifest = UpdateManifest(
+        return UpdateManifest(
             latestVersion = tag,
-            downloadUrl = downloadUrl.takeIf { it.isNotBlank() },
-            releaseNotes = notes.take(8_000),
+            minimumVersionCode = release.minimumVersionCode?.takeIf { it > 0 },
+            downloadUrl = apkUrl.takeIf { isNewer },
+            releaseNotes = release.releaseNotes.orEmpty().take(8_000),
             mandatory = false,
-            sha256 = sha,
+            sha256 = apkSha.takeIf { isNewer },
         )
-        return Json.encodeToString(UpdateManifest.serializer(), manifest)
     }
 
-    /** GitHub exposes `digest` on newer releases; fall back to SHA256SUMS.txt. */
-    private fun resolveApkHash(apk: JsonObject, assets: List<JsonObject>): String? {
-        val digest = apk["digest"]?.jsonPrimitive?.content
-            ?.removePrefix("sha256:")
-            ?.lowercase()
-            ?.takeIf { it.matches(HEX64) }
-        if (digest != null) return digest
-
-        val apkName = apk["name"]?.jsonPrimitive?.content ?: return null
-        val sumsUrl = assets.firstOrNull {
-            it["name"]?.jsonPrimitive?.content.equals("SHA256SUMS.txt", ignoreCase = true)
-        }?.get("browser_download_url")?.jsonPrimitive?.content ?: return null
-        val sums = runCatching { httpGet(sumsUrl, "text/plain") }.getOrNull() ?: return null
-        return sums.lineSequence()
-            .map { it.trim().split(Regex("\\s+"), limit = 2) }
-            .firstOrNull { parts ->
-                parts.size == 2 && parts[0].matches(HEX64) &&
-                    parts[1].trimStart('*').endsWith(apkName.substringAfterLast('/'))
-            }
-            ?.get(0)
-            ?.lowercase()
-    }
-
-    private fun httpGet(url: String, accept: String): String {
+    private fun httpGet(url: String): String {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 25_000
             instanceFollowRedirects = true
-            setRequestProperty("Accept", accept)
+            setRequestProperty("Accept", "application/json")
             setRequestProperty("Accept-Encoding", "identity")
             setRequestProperty("User-Agent", "Revibe-Android/$currentVersion")
         }
         try {
             val code = connection.responseCode
-            if (code !in 200..299) {
-                val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                throw UpdateException("GitHub returned $code while checking for updates. ${detail.take(200)}".trim())
+            if (code in 200..299) {
+                return connection.inputStream.bufferedReader().use { it.readText() }
             }
-            return connection.inputStream.bufferedReader().use { it.readText() }
+            if (code == 403 || code == 429) {
+                // GitHub sends X-RateLimit-Reset (epoch seconds) on the REST API
+                // and Retry-After on the CDN. Show a time instead of raw JSON.
+                val resetSeconds = connection.getHeaderField("X-RateLimit-Reset")
+                    ?.trim()?.toLongOrNull()
+                val retryAfterSeconds = connection.getHeaderField("Retry-After")
+                    ?.trim()?.toLongOrNull()
+                val retryAt = when {
+                    resetSeconds != null && resetSeconds > 0L -> resetSeconds * 1_000L
+                    retryAfterSeconds != null && retryAfterSeconds > 0L ->
+                        System.currentTimeMillis() + retryAfterSeconds * 1_000L
+                    else -> null
+                }
+                val at = retryAt?.let { formatTime(it) }
+                throw UpdateException(
+                    if (at != null) {
+                        "GitHub is limiting update checks right now. Try again after $at."
+                    } else {
+                        "GitHub is limiting update checks right now. Try again later."
+                    },
+                )
+            }
+            val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            throw UpdateException(
+                "GitHub returned $code while checking for updates. ${detail.take(200)}".trim(),
+            )
         } finally {
             connection.disconnect()
         }
     }
 
+    private fun formatTime(epochMillis: Long): String = runCatching {
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(epochMillis))
+    }.getOrNull() ?: "later"
+
     private companion object {
-        const val REPOSITORY_ACCEPT = "application/vnd.github+json"
         val HEX64 = Regex("^[0-9a-f]{64}$")
     }
 }
+
+/**
+ * Public Edge Function that carries the server-controlled minimum. It needs no
+ * session, so guests receive the same policy as signed-in accounts. Any failure
+ * returns null and the caller keeps using GitHub metadata plus the cached
+ * policy, so a Supabase outage can never unlock the gate.
+ */
+internal class AndroidServerPolicyClient(
+    private val endpoint: String,
+    private val currentVersion: String,
+    private val installedVersionCode: Int,
+) {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
+
+    suspend fun fetch(): RemoteUpdatePolicy? = withContext(Dispatchers.IO) {
+        // A debug build reports code 0 and is never subject to the gate, so it
+        // has nothing to ask the policy for.
+        if (installedVersionCode <= 0 || !endpoint.startsWith("https://", ignoreCase = true)) {
+            return@withContext null
+        }
+        runCatching { request() }.getOrNull()
+    }
+
+    private fun request(): RemoteUpdatePolicy {
+        val body = Json.encodeToString(
+            PolicyRequest.serializer(),
+            PolicyRequest(
+                platform = "android",
+                versionName = currentVersion,
+                versionCode = installedVersionCode,
+            ),
+        )
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 8_000
+            readTimeout = 8_000
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Accept-Encoding", "identity")
+            setRequestProperty("User-Agent", "Revibe-Android/$currentVersion")
+        }
+        try {
+            connection.outputStream.use { it.write(body.toByteArray()) }
+            val code = connection.responseCode
+            if (code !in 200..299) throw UpdateException("Version policy returned HTTP $code.")
+            val text = connection.inputStream.bufferedReader().use { it.readText() }
+            if (text.length > MAX_POLICY_BYTES) {
+                throw UpdateException("The version policy response was too large.")
+            }
+            return json.decodeFromString(RemoteUpdatePolicy.serializer(), text)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    @Serializable
+    private data class PolicyRequest(
+        val platform: String,
+        val versionName: String,
+        val versionCode: Int,
+    )
+
+    private companion object {
+        const val MAX_POLICY_BYTES = 16_000
+    }
+}
+
+/** Shape of the release workflow's `update-manifest.json`. */
+@Serializable
+private data class ReleaseManifest(
+    val latestVersion: String,
+    val releaseNotes: String? = null,
+    val androidDownloadUrl: String? = null,
+    val androidSha256: String? = null,
+    val minimumVersionCode: Int? = null,
+)
 
 internal class AndroidUpdateDownloader : UpdateDownloader {
     override suspend fun download(
@@ -238,7 +340,17 @@ internal class AndroidUpdateInstaller(private val context: Context) : UpdateInst
 }
 
 const val ANDROID_UPDATE_MANIFEST_URL =
-    "https://api.github.com/repos/thedutchman33/revibe/releases/latest"
+    "https://github.com/thedutchman33/revibe/releases/latest/download/update-manifest.json"
+
+/** Path of the public policy function on the Supabase project. */
+internal const val ANDROID_VERSION_CHECK_PATH = "/functions/v1/android-version-check"
+
+/**
+ * Installed builds below this versionCode must update before the app opens.
+ * 1.7.3 => 1*10_000 + 7*100 + 3 = 10_703. Raise only when the minimum changes;
+ * the release manifest can raise it remotely without waiting for an app update.
+ */
+const val ANDROID_MINIMUM_SUPPORTED_VERSION_CODE = 10_703
 
 /** One construction path for the UI and the background update worker. */
 internal fun createAndroidUpdateService(
@@ -246,16 +358,43 @@ internal fun createAndroidUpdateService(
     scope: CoroutineScope,
 ): UpdateService {
     val updatesDirectory = File(context.cacheDir, "updates").apply { mkdirs() }
+    // Development builds use a placeholder version and must stay usable; the
+    // mandatory gate is a production policy only.
+    val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    val installedCode = if (debuggable) {
+        0
+    } else {
+        runCatching {
+            PackageInfoCompat.getLongVersionCode(
+                context.packageManager.getPackageInfo(context.packageName, 0),
+            ).toInt()
+        }.getOrDefault(0)
+    }
     return UpdateService(
         config = UpdateConfig(
             currentVersion = RevibeBuildInfo.version,
+            currentVersionCode = installedCode,
+            minimumVersionCodeFloor = if (debuggable) 0 else ANDROID_MINIMUM_SUPPORTED_VERSION_CODE,
             manifestUrl = ANDROID_UPDATE_MANIFEST_URL,
             publisher = "",
             updatesDirectory = updatesDirectory.absolutePath,
             allowUnsignedInstaller = true,
             installerExtensions = listOf("apk"),
         ),
-        manifestClient = AndroidUpdateManifestClient(RevibeBuildInfo.version),
+        manifestClient = AndroidUpdateManifestClient(
+            currentVersion = RevibeBuildInfo.version,
+            policyClient = RevibeBuildInfo.supabaseUrl
+                .trim()
+                .trimEnd('/')
+                .takeIf { it.startsWith("https://", ignoreCase = true) && it.isNotBlank() }
+                ?.let { base ->
+                    AndroidServerPolicyClient(
+                        endpoint = base + ANDROID_VERSION_CHECK_PATH,
+                        currentVersion = RevibeBuildInfo.version,
+                        installedVersionCode = installedCode,
+                    )
+                },
+        ),
         downloader = AndroidUpdateDownloader(),
         hasher = AndroidUpdateHasher,
         publisherVerifier = AndroidPublisherVerifier,

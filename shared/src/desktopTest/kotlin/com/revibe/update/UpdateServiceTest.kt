@@ -129,6 +129,137 @@ class UpdateServiceTest {
     }
 
     @Test
+    fun `installed 1_7_2 is forced to update`() = runTest {
+        val harness = harness(
+            version = "1.7.2",
+            versionCode = 10_702,
+            manifest = manifestJson(version = "1.7.3", minimum = "1.7.3", minimumCode = 10_703),
+        )
+        assertTrue(harness.service.checkForUpdates(manual = false))
+        val state = harness.service.state.value
+        assertEquals(UpdatePhase.AVAILABLE, state.phase)
+        assertTrue(state.available?.mandatory == true)
+        assertEquals(10_703, state.requiredMinimumVersionCode)
+        assertFalse(state.canSkip)
+        assertFalse(state.canRemind)
+        assertTrue(state.message.orEmpty().contains("required"))
+    }
+
+    @Test
+    fun `installed 1_7_1 is forced to update`() = runTest {
+        val harness = harness(
+            version = "1.7.1",
+            versionCode = 10_701,
+            manifest = manifestJson(version = "1.7.3", minimum = "1.7.3", minimumCode = 10_703),
+        )
+        assertTrue(harness.service.checkForUpdates(manual = true))
+        assertTrue(harness.service.state.value.available?.mandatory == true)
+        assertEquals(10_703, harness.service.state.value.requiredMinimumVersionCode)
+    }
+
+    @Test
+    fun `installed 1_7_3 keeps the optional update path`() = runTest {
+        val harness = harness(
+            version = "1.7.3",
+            versionCode = 10_703,
+            manifest = manifestJson(version = "1.7.4", minimum = "1.7.3", minimumCode = 10_703),
+        )
+        assertTrue(harness.service.checkForUpdates(manual = false))
+        val state = harness.service.state.value
+        assertEquals(UpdatePhase.AVAILABLE, state.phase)
+        assertFalse(state.available?.mandatory == true)
+        assertNull(state.requiredMinimumVersionCode)
+        assertTrue(state.canSkip)
+        assertTrue(state.canRemind)
+    }
+
+    @Test
+    fun `a build newer than the minimum is never forced`() = runTest {
+        val harness = harness(
+            version = "1.8.0",
+            versionCode = 10_800,
+            manifest = manifestJson(version = "1.8.1", minimum = "1.7.3", minimumCode = 10_703),
+        )
+        assertTrue(harness.service.checkForUpdates(manual = true))
+        assertFalse(harness.service.state.value.available?.mandatory == true)
+        assertNull(harness.service.state.value.requiredMinimumVersionCode)
+    }
+
+    @Test
+    fun `build floor forces older codes without release metadata`() = runTest {
+        val harness = harness(
+            version = "1.7.2",
+            versionCode = 10_702,
+            minimumVersionCodeFloor = 10_703,
+            manifest = manifestJson(version = "1.7.3", minimum = "0.0.0"),
+        )
+        assertTrue(harness.service.checkForUpdates(manual = false))
+        assertTrue(harness.service.state.value.available?.mandatory == true)
+        assertEquals(10_703, harness.service.state.value.requiredMinimumVersionCode)
+    }
+
+    @Test
+    fun `cached policy blocks at start and survives a network failure`() = runTest {
+        val cached = FakeStore().apply {
+            stored = StoredUpdateState(
+                requiredMinimumVersionCode = 10_703,
+                mandatoryVersion = "1.7.3",
+                mandatoryDownloadUrl = "https://github.com/revibe/revibe/releases/download/v1.7.3/Revibe-1.7.3.apk",
+                mandatorySha256 = goodSha,
+                mandatoryReleaseNotes = "Security fixes.",
+            )
+        }
+        val harness = harness(version = "1.7.2", versionCode = 10_702, store = cached)
+        harness.manifestClient.error = UpdateException("Could not reach the update server.")
+
+        harness.service.start()
+        runCurrent()
+
+        val state = harness.service.state.value
+        assertEquals(10_703, state.requiredMinimumVersionCode)
+        assertEquals("1.7.3", state.available?.version)
+        assertEquals(UpdatePhase.ERROR, state.phase)
+        assertTrue(harness.service.state.value.message.orEmpty().contains("reach"))
+    }
+
+    @Test
+    fun `cancelled installer keeps the gate closed`() = runTest {
+        val harness = harness(
+            version = "1.7.2",
+            versionCode = 10_702,
+            manifest = manifestJson(version = "1.7.3", minimum = "1.7.3", minimumCode = 10_703),
+        )
+        assertTrue(harness.service.checkForUpdates(manual = true))
+        assertTrue(harness.service.installUpdate())
+        assertEquals(UpdatePhase.INSTALLING, harness.service.state.value.phase)
+
+        harness.service.onReturnedFromInstaller(10_702)
+
+        val state = harness.service.state.value
+        assertEquals(UpdatePhase.AVAILABLE, state.phase)
+        assertEquals(10_703, state.requiredMinimumVersionCode)
+        assertTrue(state.message.orEmpty().contains("still required"))
+    }
+
+    @Test
+    fun `satisfying the policy unlocks the app`() = runTest {
+        val harness = harness(
+            version = "1.7.2",
+            versionCode = 10_702,
+            manifest = manifestJson(version = "1.7.3", minimum = "1.7.3", minimumCode = 10_703),
+        )
+        assertTrue(harness.service.checkForUpdates(manual = true))
+        assertEquals(10_703, harness.service.state.value.requiredMinimumVersionCode)
+
+        harness.service.refreshInstalledVersion(10_703)
+        runCurrent()
+
+        assertNull(harness.service.state.value.requiredMinimumVersionCode)
+        assertEquals(UpdatePhase.IDLE, harness.service.state.value.phase)
+        assertEquals(0, harness.store.stored.requiredMinimumVersionCode)
+    }
+
+    @Test
     fun `verified download launches installer and requests shutdown`() = runTest {
         val harness = harness()
         assertTrue(harness.service.checkForUpdates(manual = true))
@@ -298,6 +429,8 @@ class UpdateServiceTest {
 
     private fun TestScope.harness(
         version: String = "0.9.0",
+        versionCode: Int = 0,
+        minimumVersionCodeFloor: Int = 0,
         manifest: String = manifestJson(),
         manifestUrl: String = "https://updates.example.test/manifest.json",
         store: FakeStore = FakeStore(),
@@ -313,6 +446,8 @@ class UpdateServiceTest {
         val installer = FakeInstaller(installerAccepted)
         val config = UpdateConfig(
             currentVersion = version,
+            currentVersionCode = versionCode,
+            minimumVersionCodeFloor = minimumVersionCodeFloor,
             manifestUrl = manifestUrl,
             publisher = publisher,
             updatesDirectory = tempDir.absolutePath,
@@ -337,6 +472,7 @@ class UpdateServiceTest {
     private fun manifestJson(
         version: String = "0.10.0",
         minimum: String = "0.9.0",
+        minimumCode: Int? = null,
         mandatory: Boolean = false,
         sha: String = goodSha,
         url: String = downloadUrl,
@@ -344,6 +480,7 @@ class UpdateServiceTest {
         {
           "latestVersion": "$version",
           "minimumVersion": "$minimum",
+          "minimumVersionCode": ${minimumCode ?: "null"},
           "downloadUrl": "$url",
           "releaseNotes": "Faster sync and safer updates.",
           "mandatory": $mandatory,

@@ -3506,6 +3506,10 @@ class AppViewModel(private val graph: AppGraph) {
 
     fun checkForUpdates() = graph.updates.checkNow()
 
+    /** Android calls this on resume so a cancelled installer cannot trap the gate. */
+    fun onAppResumed(installedVersionCode: Int) =
+        graph.updates.onReturnedFromInstaller(installedVersionCode)
+
     fun installUpdate() = graph.updates.installNow()
 
     fun remindUpdateLater() = graph.updates.remindLater()
