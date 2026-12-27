@@ -75,6 +75,7 @@ class AndroidPlaybackEngine(context: Context) : PlaybackEngine, Player.Listener 
     private var pausedByFocusAt = 0L
     private var playRequested = false
     private var pendingFocusPause: Runnable? = null
+    private var pendingFocusRecovery: Runnable? = null
     private var volumeBeforeDuck: Float? = null
 
     private val focusRequest: AudioFocusRequest by lazy {
@@ -206,6 +207,7 @@ class AndroidPlaybackEngine(context: Context) : PlaybackEngine, Player.Listener 
     override fun load(uri: String, autoPlay: Boolean) = onMain {
         if (released) return@onMain
         resetRecovery()
+        cancelPendingFocusRecovery()
         playRequested = autoPlay
         val focusGranted = if (autoPlay) requestAudioFocus("load autoplay") else hasAudioFocus
         val track = trackProvider?.invoke()
@@ -249,6 +251,7 @@ class AndroidPlaybackEngine(context: Context) : PlaybackEngine, Player.Listener 
     override fun play() = onMain {
         if (released) return@onMain
         playRequested = true
+        cancelPendingFocusRecovery()
         if (!requestAudioFocus("play")) {
             if (player.playWhenReady) player.pause()
             markFocusPaused("play focus denied", resume = true)
@@ -267,6 +270,7 @@ class AndroidPlaybackEngine(context: Context) : PlaybackEngine, Player.Listener 
         pausedByFocus = false
         resumeOnFocusGain = false
         cancelPendingFocusPause()
+        cancelPendingFocusRecovery()
         player.pause()
         abandonAudioFocus("user pause")
     }
@@ -287,6 +291,7 @@ class AndroidPlaybackEngine(context: Context) : PlaybackEngine, Player.Listener 
             playRequested = false
             pausedByFocus = false
             cancelPendingFocusPause()
+            cancelPendingFocusRecovery()
             resetRecovery()
             player.stop()
             player.clearMediaItems()
@@ -298,6 +303,7 @@ class AndroidPlaybackEngine(context: Context) : PlaybackEngine, Player.Listener 
         released = true
         playRequested = false
         cancelPendingFocusPause()
+        cancelPendingFocusRecovery()
         resetRecovery()
         main.removeCallbacks(progressTick)
         runCatching { appContext.unregisterReceiver(screenReceiver) }
@@ -453,14 +459,16 @@ class AndroidPlaybackEngine(context: Context) : PlaybackEngine, Player.Listener 
             AudioManager.AUDIOFOCUS_GAIN -> {
                 hasAudioFocus = true
                 cancelPendingFocusPause()
+                cancelPendingFocusRecovery()
                 restoreDuckedVolume()
                 if (pausedByFocus && resumeOnFocusGain) resumeForFocusGain()
             }
             AudioManager.AUDIOFOCUS_LOSS -> {
                 hasAudioFocus = false
                 cancelPendingFocusPause()
-                // A real permanent loss (another app, a call) must pause. Do not
-                // resume this one automatically when focus later returns.
+                // A real permanent loss (another app, a call) must pause. A
+                // later focus gain does not resume it; only the screen-off
+                // recovery may retry when nothing else is audible.
                 pauseForFocus("permanent loss", resume = false)
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
@@ -516,6 +524,7 @@ class AndroidPlaybackEngine(context: Context) : PlaybackEngine, Player.Listener 
         pausedByFocusAt = SystemClock.elapsedRealtime()
         player.pause()
         Log.i(TAG, "focus pause ($reason) wasPlaying=$wasPlaying pos=${player.currentPosition}")
+        scheduleScreenOffFocusRecovery()
     }
 
     private fun markFocusPaused(reason: String, resume: Boolean) {
@@ -523,6 +532,38 @@ class AndroidPlaybackEngine(context: Context) : PlaybackEngine, Player.Listener 
         resumeOnFocusGain = resume
         pausedByFocusAt = SystemClock.elapsedRealtime()
         Log.i(TAG, "focus pause ($reason) pos=${player.currentPosition}")
+        scheduleScreenOffFocusRecovery()
+    }
+
+    /**
+     * OEM screen-off focus recovery, after Metrolist's ExoPlaybackPlayer: some
+     * Realme/Oppo/Samsung/Xiaomi ROMs take audio focus around the screen turning
+     * off and do not hand it back, which turns a lock into a permanent pause.
+     * After a focus pause or denied focus request, wait 800 ms, then request
+     * focus again only if the screen is off, there is no call, and no other app
+     * is audible. A real interruption (a call, another app playing) stays paused.
+     */
+    private fun scheduleScreenOffFocusRecovery() {
+        cancelPendingFocusRecovery()
+        if (!playRequested) return
+        val runnable = Runnable {
+            pendingFocusRecovery = null
+            if (released || !playRequested || !pausedByFocus || player.playWhenReady) return@Runnable
+            if (powerManager.isInteractive || isCommunicationMode() || audioManager.isMusicActive) {
+                return@Runnable
+            }
+            if (requestAudioFocus("screen-off focus recovery")) {
+                Log.i(TAG, "screen-off focus recovery resume pos=${player.currentPosition}")
+                resumeForFocusGain()
+            }
+        }
+        pendingFocusRecovery = runnable
+        main.postDelayed(runnable, SCREEN_OFF_FOCUS_RECOVERY_DELAY_MS)
+    }
+
+    private fun cancelPendingFocusRecovery() {
+        pendingFocusRecovery?.let(main::removeCallbacks)
+        pendingFocusRecovery = null
     }
 
     private fun resumeForFocusGain() {
@@ -566,6 +607,7 @@ class AndroidPlaybackEngine(context: Context) : PlaybackEngine, Player.Listener 
                 resumeOnFocusGain &&
                 SystemClock.elapsedRealtime() - pausedByFocusAt <= SCREEN_OFF_RESUME_WINDOW_MS
             if (justPaused && !isCommunicationMode() && requestAudioFocus("screen off after focus pause")) {
+                cancelPendingFocusRecovery()
                 resumeForFocusGain()
             }
         }
@@ -693,6 +735,7 @@ class AndroidPlaybackEngine(context: Context) : PlaybackEngine, Player.Listener 
         const val MAX_RECOVERY_ATTEMPTS = 20
         const val RECOVERY_TIMEOUT_MS = 5 * 60_000L
         const val FOCUS_PAUSE_DELAY_MS = 800L
+        const val SCREEN_OFF_FOCUS_RECOVERY_DELAY_MS = 800L
         const val SCREEN_OFF_RESUME_WINDOW_MS = 2_000L
         const val DUCK_FRACTION = 0.2f
         val RECOVERY_DELAYS_MS = longArrayOf(1_000, 3_000, 7_000, 15_000, 30_000)

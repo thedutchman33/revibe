@@ -65,7 +65,7 @@ on wake. Revibe now owns audio focus instead of using Media3's default
   `MODE_RINGTONE` still pauses immediately.
 - A transient loss while the screen is interactive waits 800 ms, so a loss sent
   just before `ACTION_SCREEN_OFF` can be cancelled by the screen-off broadcast.
-- Permanent loss still pauses and does not auto-resume.
+- Permanent loss still pauses and does not resume on a later focus gain. When the screen is off, there is no call mode and no other app is audible, a screen-off recovery retries the focus request after 800 ms, like Metrolist's `ExoPlaybackPlayer`.
 - A user pause abandons the focus request, including after a transient loss
   where `hasAudioFocus` was already false.
 - `setHandleAudioBecomingNoisy(true)` remains in place for headphone/Bluetooth
